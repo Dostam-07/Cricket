@@ -151,7 +151,6 @@ npm run preview # Runs a short real-time Chrome smoke test
 ├── mp-server.cjs                # Zero-dependency RFC 6455 WebSocket server for Online 1v1
 ├── verify.cjs / preview.cjs     # Chrome automated verification & smoke tests
 ├── cover.png                    # Home screen hero illustration
-├── CREDITS.txt                  # Asset and library credits
 ├── dist/                        # Built multi-file web app (index.html, app.css, app.js, assets/)
 ├── Powerplay-International.html # Standalone offline build
 ├── docs/media/                  # README screenshots and animated gameplay GIFs

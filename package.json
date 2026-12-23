@@ -1,0 +1,20 @@
+{
+  "name": "powerplay-cricket",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.cjs",
+    "dev": "node dev.cjs",
+    "mp": "node mp-server.cjs",
+    "test": "node --test test.mjs test-running.mjs test-squads.mjs test-feel.mjs test-c07.mjs test-mp.mjs",
+    "preview": "node preview.cjs"
+  },
+  "dependencies": {
+    "three": "0.174.0",
+    "@fontsource/inter": "5.3.2"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "playwright-core": "1.58.2"
+  }
+}

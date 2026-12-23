@@ -1,0 +1,2703 @@
+import { newRun, advance, settle, callRun } from './running.js'
+import { scoreboard, inset, wagonWheel, pitchMap, manhattanChart, wormChart, hawkEyeBadge } from './broadcast.js'
+import { batCameras, bowlCameras, getCamPreset, defaultCamPrefs } from './cameras.js'
+import {teams,selectionScreen,orderTeam,bowlOrder,isPace,bowlingNames,roles} from './squads.js'
+import {pollPads} from './pad.js'
+import { icon } from './data.js'
+import {
+  delivery,
+  computerShot,
+  resolve,
+  field,
+  fieldPresets,
+  fieldNames,
+  setField,
+  innerRing,
+  outsideFielders,
+  fieldingRule,
+  enforceFieldRule,
+  venues,
+  pitchTypes,
+  pitchNames,
+  lengthName,
+  bowlingArsenal,
+  modes,
+  clamp,
+  innings,
+  record,
+  done,
+  overText,
+} from './cricket.js'
+import { describe, buildUp, milestone, announceToss, announceBreak, announceResult } from './commentary.js'
+import { initVoice, speak, stopSpeech, toggleVoice, setVoiceEnabled, voiceEnabled } from './voice.js'
+import { net, defaultWsUrl } from './net.js'
+import { simulateMatch } from './simulation.js'
+import { makeScene } from './scene.js'
+import { unlock, toggle, muted, ambience, fx } from './audio.js'
+const $ = (id) => document.getElementById(id),
+  show = (id, yes) => ($(id).hidden = !yes)
+const home = $('home'),
+  game = $('game'),
+  overlay = $('overlay'),
+  dock = $('dock')
+const read = (k, d) => {
+  try {
+    return JSON.parse(localStorage.getItem('pp-' + k)) ?? d
+  } catch {
+    return d
+  }
+}
+const save = (k, v) => {
+  try {
+    localStorage.setItem('pp-' + k, JSON.stringify(v))
+  } catch {}
+}
+const stats = read('stats', { played: 0, wins: 0, runs: 0, fours: 0, sixes: 0, wickets: 0, best: 0 })
+let side = read('worldSides', [0, 4]),
+  tour = null,
+  series = null,
+  practice = false,
+  test = false,
+  testFirst = 0,
+  openingChoice = null,
+  scene,
+  g,
+  match,
+  s,
+  limit,
+  target,
+  level,
+  paused = false,
+  onClose = null,
+  held = new Set(),
+  last = 0
+let whites = read('whites', false)
+// New-player interactive walkthrough state
+let tutBatDone = read('tutBatDone', false)
+let tutBowlDone = read('tutBowlDone', false)
+let wt = null
+// Multiplayer state: 'cpu' (single-player), 'local' (2P pass & play), 'online' (WebSocket 1v1)
+let mpMode = 'cpu'
+let mySeat = 0
+let pendingDelivery = null
+let pendingShot = null
+let mpBadge = document.createElement('div')
+mpBadge.id = 'mpBadge'
+mpBadge.className = 'mp-badge'
+mpBadge.hidden = true
+game.appendChild(mpBadge)
+function updateMpBadge() {
+  if (mpMode === 'local') {
+    mpBadge.hidden = false
+    mpBadge.textContent = s ? 'LOCAL 2P · ' + (s.side === 0 ? 'P1 BAT' : 'P2 BAT') : 'LOCAL 2P'
+  } else if (mpMode === 'online' && net.room) {
+    mpBadge.hidden = false
+    mpBadge.textContent = 'ONLINE · ' + net.room + (s ? (s.side === mySeat ? ' · BAT' : ' · BOWL') : '')
+  } else {
+    mpBadge.hidden = true
+  }
+}
+// Custom field saved by the field editor (pause menu or the field button while bowling).
+const savedField = read('field', null)
+if (
+  Array.isArray(savedField) &&
+  savedField.length === 11 &&
+  savedField.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))
+) {
+  fieldPresets.Custom = savedField.map((p) => [...p])
+  if (!fieldNames.includes('Custom')) fieldNames.push('Custom')
+}
+const team = (i) => {
+  const t = teams[side[i]]
+  return whites
+    ? { ...t, whites: true, kit: 0xfff9e9, pants: 0xede9df, accent: t.helmet, print: '#1e3152' }
+    : t
+}
+game.insertAdjacentHTML(
+  'beforeend',
+  '<div id="runners"></div><div id="station"><em>PP</em> CRICKET <b>LIVE</b></div>',
+)
+for(const t of teams){
+ const order=read('xi-'+t.id,[])
+ if(order.length===t.squad.length&&new Set(order).size===order.length&&order.every(i=>Number.isInteger(i)&&t.squad[i]))orderTeam(t,order)
+}
+const categories=['Cup 2011','World 2026','IPL','Legends']
+let netsMode = read('netsMode', false)
+let netsRole = read('netsRole', 'bat')
+$('teams').insertAdjacentHTML('beforebegin','<div id="eras" role="tablist" aria-label="Game mode"></div>')
+function currentFormat() {
+  const ov = $('overs')?.value || '2'
+  return ov === 'test' ? 'test' : ov === '20' ? 't20' : ov === '50' ? 'odi' : 'quick'
+}
+function syncHomeHeader() {
+  const eb = $('homeEyebrow'), ti = $('homeTitle'), st = $('start')
+  const sm = $('settingsMatch'), nb = $('netsBar')
+  if (sm) sm.hidden = netsMode
+  if (nb) nb.hidden = !netsMode
+  if (netsMode) {
+    if (eb) eb.innerHTML = '<b></b> POWERPLAY &nbsp; / &nbsp; PRACTICE NETS'
+    if (ti) ti.textContent = 'NETS PRACTICE'
+    if (st) st.innerHTML = 'Enter nets <span>→</span>'
+    if ($('netsRoleBat')) $('netsRoleBat').classList.toggle('chosen', netsRole === 'bat')
+    if ($('netsRoleBowl')) $('netsRoleBowl').classList.toggle('chosen', netsRole === 'bowl')
+    if ($('netsDiff') && $('difficulty')) $('netsDiff').selectedIndex = $('difficulty').selectedIndex
+  } else {
+    const f = currentFormat()
+    const ser = $('series')?.value || 'single'
+    const title = f === 'test'
+      ? 'TEST MATCH'
+      : ser === 'cup'
+        ? 'KNOCKOUT CUP'
+        : ser === 'series3'
+          ? '3-MATCH SERIES'
+          : f === 't20'
+            ? 'T20 MATCH'
+            : f === 'odi'
+              ? 'ODI MATCH'
+              : 'QUICK MATCH'
+    if (eb) eb.innerHTML = '<b></b> POWERPLAY &nbsp; / &nbsp; CRICKET 07 EDITION'
+    if (ti) ti.textContent = title
+    if (st) st.innerHTML = 'Start match <span>→</span>'
+  }
+}
+function teamsUI(){
+ let current=teams[side[0]].category
+ const tabs = categories.map((c,i)=>'<button role="tab" aria-selected="'+(!netsMode&&c===current)+'" data-era="'+i+'" class="'+(!netsMode&&c===current?'chosen':'')+'">'+c+'</button>')
+ tabs.push('<button role="tab" aria-selected="'+netsMode+'" data-nets="1" class="nets-tab '+(netsMode?'chosen':'')+'">Nets</button>')
+ $('eras').innerHTML=tabs.join('')
+ $('teams').innerHTML=side.map((id,i)=>{
+  const t=teams[id]
+  const roleTag = netsMode
+    ? (i === 0 ? (netsRole === 'bat' ? 'YOU · BAT' : 'YOU · BOWL') : (netsRole === 'bat' ? 'BOWLERS' : 'BATTERS'))
+    : (i ? 'CPU' : 'YOU')
+  return '<div class="team"><button class="nav-arrow" aria-label="Previous team" data-dir="-1" data-side="'+i+'">'+icon('prev')+'</button><div class="details"><span class="role-pill '+(i===0?'you':'cpu')+'">'+roleTag+'</span><button class="choose" data-choose="'+i+'" title="Choose team"><span class="jersey '+(t.shirt.includes('webp')?'webp':'')+'"><img alt="" src="'+t.shirt+'"></span><strong>'+t.name+'</strong></button><button class="xi" data-xi="'+i+'">Playing XI '+icon('next')+'</button></div><button class="nav-arrow" aria-label="Next team" data-dir="1" data-side="'+i+'">'+icon('next')+'</button></div>'
+ }).join('<span class="vs">VS</span>')
+ save('worldSides',side)
+ syncHomeHeader()
+}
+$('eras').onclick=e=>{
+ const b=e.target.closest('button');if(!b)return
+ if(b.dataset.nets){
+   netsMode = true
+   save('netsMode', true)
+   teamsUI()
+   return
+ }
+ netsMode = false
+ save('netsMode', false)
+ const ids=teams.map((t,i)=>i).filter(i=>teams[i].category===categories[+b.dataset.era])
+ side=[ids[0],ids[+b.dataset.era===0?4:1]];teamsUI()
+}
+if ($('netsRoleBat')) $('netsRoleBat').onclick = () => {
+  netsRole = 'bat'; save('netsRole', netsRole); teamsUI()
+}
+if ($('netsRoleBowl')) $('netsRoleBowl').onclick = () => {
+  netsRole = 'bowl'; save('netsRole', netsRole); teamsUI()
+}
+if ($('netsDiff')) $('netsDiff').onchange = () => {
+  $('difficulty').selectedIndex = $('netsDiff').selectedIndex
+  save('difficulty', $('difficulty').selectedIndex)
+  $('netsDiff').blur()
+}
+$('teams').onclick=e=>{
+ const b=e.target.closest('button');if(!b)return
+ if(b.dataset.xi!==undefined)return selectionScreen(teams[side[+b.dataset.xi]],modal,close,save)
+ if(b.dataset.choose!==undefined){
+   const i=+b.dataset.choose
+   modal(i?'Opponent':'Your team',categories.map(c=>'<h3>'+c+'</h3><div class="picker">'+teams.map((t,j)=>t.category===c?'<button data-id="'+j+'" '+(j===side[1-i]?'disabled':'')+'>'+t.flag+' '+t.name+'</button>':'').join('')+'</div>').join(''))
+   $('panel').querySelectorAll('[data-id]').forEach(btn=>btn.onclick=()=>{side[i]=+btn.dataset.id;teamsUI();close()})
+   return
+ }
+ const i=+b.dataset.side,ids=teams.map((t,j)=>j).filter(j=>teams[j].category===teams[side[i]].category)
+ do{side[i]=ids[(ids.indexOf(side[i]) + Number(b.dataset.dir) +ids.length)%ids.length]}while(side[i]===side[1-i])
+ teamsUI()
+}
+teamsUI()
+let camPrefs = { ...defaultCamPrefs(), ...read('camPrefs', {}) }
+function syncCam() {
+  if (!g) return
+  g.camera = g.batting ? camPrefs.batCam : camPrefs.bowlCam
+  g.camHeight = camPrefs.height
+  g.camZoom = camPrefs.zoom
+  g.camFollow = camPrefs.follow
+}
+const camFacing = () => getCamPreset(g?.batting, g?.camera).facing
+let light = read('light', 0)
+let venueIdx = read('venueIdx', 0) % venues.length
+let pitchId = read('pitchId', 'normal')
+if (!pitchTypes[pitchId]) pitchId = 'normal'
+function venue() {
+  const vn = venues[venueIdx] || venues[0]
+  const pt = pitchTypes[pitchId] || pitchTypes.normal
+  $('venue').innerHTML =
+    '<button id="venueBtn" title="Change stadium">' +
+    icon('venue') +
+    ' ' + vn.name +
+    icon('next') +
+    '</button><span class="sep"></span><button id="pitchBtn" title="' + pt.desc + '">Pitch: ' +
+    pt.label +
+    icon('next') +
+    '</button><span class="sep"></span><button id="light" title="Change time of day">' +
+    icon(['sun', 'day', 'night'][light]) +
+    ['Sunset', 'Day', 'Night'][light] +
+    icon('next') +
+    '</button><span class="sep"></span><button id="kit"><i class="leather ' +
+    (whites ? 'red' : '') +
+    '"></i>' +
+    (whites ? 'Whites' : 'Colours') +
+    icon('next') +
+    '</button>'
+  $('venueBtn').onclick = () => {
+    venueIdx = (venueIdx + 1) % venues.length
+    pitchId = venues[venueIdx].defaultPitch
+    save('venueIdx', venueIdx)
+    save('pitchId', pitchId)
+    venue()
+  }
+  $('pitchBtn').onclick = () => {
+    pitchId = pitchNames[(pitchNames.indexOf(pitchId) + 1) % pitchNames.length]
+    save('pitchId', pitchId)
+    venue()
+  }
+  $('kit').onclick = () => {
+    whites = !whites
+    save('whites', whites)
+    venue()
+  }
+  $('light').onclick = () => {
+    light = (light + 1) % 3
+    save('light', light)
+    venue()
+  }
+}
+venue()
+for (const id of ['full', 'sound', 'pause', 'camBtn']) $(id).innerHTML = icon(id === 'camBtn' ? 'camera' : id)
+$('full').onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen()
+    else await document.documentElement.requestFullscreen()
+  } catch {
+    modal('Fullscreen', '<p>Use your browser’s fullscreen command to expand the game.</p>')
+  }
+}
+function sound() {
+  toggle()
+  if (muted()) stopSpeech()
+  $('sound').innerHTML = icon(muted() ? 'mute' : 'sound')
+  $('sound').title = muted() ? 'Enable audio' : 'Mute audio'
+  save('mute', muted())
+}
+if (read('mute', false)) sound()
+setVoiceEnabled(read('voice', true))
+initVoice((speaking) => {
+  const t = $('ticker')
+  if (t) t.classList.toggle('speaking', !!speaking)
+})
+function commentaryToggle() {
+  const on = toggleVoice()
+  save('voice', on)
+  if (g) popup(on ? 'COMMENTARY ON' : 'COMMENTARY OFF', 'small')
+}
+function say(text, opts = {}) {
+  return speak(text, { ...opts, muted: muted() })
+}
+$('sound').onclick = sound
+document.addEventListener('pointerdown', (e) => {
+  unlock()
+  initVoice()
+  if (e.target.closest('button')) fx('ui')
+})
+// Remove obsolete saved format index from older builds and clamp every dropdown cleanly
+try { localStorage.removeItem('pp-format') } catch {}
+for (const id of ['overs', 'difficulty', 'series']) {
+  const el = $(id)
+  if (!el) continue
+  const savedIdx = Number(read(id, el.selectedIndex))
+  el.selectedIndex = Number.isInteger(savedIdx) && savedIdx >= 0 && savedIdx < el.options.length ? savedIdx : el.selectedIndex
+  el.onchange = () => {
+    save(id, el.selectedIndex)
+    if (id === 'overs' || id === 'series') syncFormat()
+    if (id === 'difficulty' && $('netsDiff')) $('netsDiff').selectedIndex = el.selectedIndex
+    el.blur()
+  }
+}
+function syncFormat() {
+  const ov = $('overs').value
+  const cupOpt = $('series').querySelector('option[value="cup"]')
+  if (cupOpt) cupOpt.disabled = ov === 'test'
+  if (ov === 'test' && $('series').value === 'cup') {
+    $('series').value = 'single'
+    save('series', $('series').selectedIndex)
+  }
+  syncHomeHeader()
+}
+syncFormat()
+function close() {
+  show('overlay', false)
+  onClose = null
+}
+function modal(title, html, exit = close) {
+  show('overlay', true)
+  onClose = exit
+  $('panel').innerHTML =
+    '<div class="top"><h2>' +
+    title +
+    '</h2>' +
+    (exit ? '<button id="close" class="icon" aria-label="Close">' + icon('close') + '</button>' : '') +
+    '</div>' +
+    html
+  if (exit) $('close').onclick = exit
+  $('panel').scrollTop = 0
+}
+overlay.onclick = (e) => {
+  if (e.target === overlay) onClose?.()
+}
+const row = (a, b) => '<div class="row"><span>' + a + '</span><strong>' + b + '</strong></div>'
+$('statsTab').onclick = () =>
+  modal(
+    'My stats',
+    '<p>Completed matches on this device</p>' +
+      ['Matches played', 'Wins', 'Runs scored', 'Fours', 'Sixes', 'Wickets taken', 'Highest team score']
+        .map((k, i) => row(k, Object.values(stats)[i]))
+        .join(''),
+  )
+function help(back = close) {
+  modal(
+    'How to play',
+    '<h3>Batting</h3><p>Press Enter to face the first ball. Use the arrow keys together to choose a direction. Up drives straight. Left or right hits square. Down and a side aims behind square. Watch the bounce, then play just before the ball reaches your bat.</p>' +
+      row('Play / loft', 'S / Shift + S') +
+      row('Advance / defend', 'D / W') +
+      row('Creative shots (Scoop / Heli / Reverse / Uppercut)', 'E / T / Y / U') +
+      row('Footwork (Auto/Front/Back)', 'Q') +
+      row('Shuffle crease left / right (hold)', 'Z / X (before hit)') +
+      '<h3>Running</h3><p>After contact press D to run, then D again to try another. A cancels the queued run or sends both batters back. Beat the throw to the keeper. Boundaries score automatically.</p>' +
+      '<h3>Bowling</h3><p>Use F to pick a bowler before an over and O to switch Over / Around the wicket. Set the target with the arrows (green = yorker/full, amber = good, red = short/bouncer). Choose from 8 creative deliveries (1–8: including Knuckleball, Reverse Swing, Zooter, Drift Googly, Mystery &amp; Teesra!), press Enter and release with S in the green. Overstepping late triggers a No Ball and Free Hit! Press V to cycle legal field presets, or G to drag individual fielders inside/outside the 30-yard circle (max 2 outside in Powerplay, 4 in middle overs of longer games, 5 afterwards).</p>' +
+      row('Stock delivery', 'S or 1') +
+      row('Full 8-delivery arsenal', '1 – 8 (or A / D / Shift)') +
+      row('Over / Around the wicket', 'O') +
+      row('Change field', 'V') +
+      row('Release', 'S or Space') +
+      '<h3>Confidence</h3><p>Clean timing fills your striker\u2019s confidence bar in the scoreboard. A set batter gets a wider timing window; a new batter starts nervy.</p>' +
+      row('Sound / Commentary voice / Pause', 'M / N / Esc') +
+      '<h3>Match</h3><p>Play continues automatically while batting. Pause with Esc. Use C to cycle the batting/bowling camera (Shift + C for full camera settings &amp; height/zoom sliders), M to mute, N to toggle spoken commentary, R to replay and Enter to skip ahead. Space, L and B still play ground, loft and defence. Pick Overs (1, 2, 5, 10, T20 · 20 overs, ODI · 50 overs, or Test match), choose Single match, Knockout cup, or Best of 3 in Series, or select the Nets tab for unlimited practice. Leave a straight one and you can be bowled or LBW; charge down the pitch and miss, and you risk being stumped.</p><h3>Gamepad</h3><p>Use the left stick or D-pad to aim. A plays, LB + A lofts, B advances or runs, X cancels, Y defends. Use LT, RB and RT for deliveries 1–3. Start pauses or resumes.</p><p>Click Colours beside the time of day to play with a red ball in whites. The limited-overs rules remain the same.</p>' +
+      (g ? '<div class="fieldbar"><button id="replayTutBat" class="secondary">Batting walkthrough</button><button id="replayTutBowl" class="secondary">Bowling walkthrough</button></div>' : ''),
+    back,
+  )
+  if ($('replayTutBat')) $('replayTutBat').onclick = () => {
+    close()
+    paused = false
+    ambience(0.042)
+    startWalkthrough('bat', true)
+  }
+  if ($('replayTutBowl')) $('replayTutBowl').onclick = () => {
+    close()
+    paused = false
+    ambience(0.042)
+    startWalkthrough('bowl', true)
+  }
+}
+$('helpTab').onclick = () => help()
+$('playTab').onclick = () => {
+  $('start').focus()
+}
+function openMultiplayer() {
+  const wsDef = defaultWsUrl()
+  const render = (status = '', roomCode = net.room || '') => {
+    modal(
+      'Multiplayer',
+      '<p>Play head-to-head on the same PC with <b>Local 2-Player</b>, or host a live <b>Online 1v1</b> room over WebSocket (start server with <code>npm run mp</code>).</p>' +
+        '<div class="mp-grid">' +
+        '<div class="mp-card"><h4>Local 2-Player</h4><p>Pass &amp; Play on one device. Player 1 bats first, then hands the controls to Player 2 at the innings break.</p>' +
+        '<button id="mpLocalBtn" class="primary" type="button">Start Local 2P</button></div>' +
+        '<div class="mp-card"><h4>Online 1v1</h4>' +
+        '<input id="mpUrl" class="mp-input" type="text" value="' + wsDef + '" aria-label="Server WebSocket URL" placeholder="ws://localhost:4173/ws">' +
+        (roomCode
+          ? '<div class="mp-code" id="mpRoomCode">' + roomCode + '</div><div class="mp-status">' + (status || (net.peerConnected ? 'Opponent connected!' : 'Waiting for opponent to join...')) + '</div>' +
+            (net.role === 'host' && net.peerConnected ? '<button id="mpOnlineStart" class="primary" type="button">Start Online Match</button>' : '') +
+            '<button id="mpCopyBtn" class="secondary" type="button">Copy Room Code</button>' +
+            '<button id="mpLeaveBtn" class="secondary" type="button">Leave Room</button>'
+          : '<button id="mpCreateBtn" class="primary" type="button">Create Room</button>' +
+            '<input id="mpCode" class="mp-input" type="text" maxlength="6" aria-label="Room code" placeholder="ROOM CODE">' +
+            '<button id="mpJoinBtn" class="secondary" type="button">Join Room</button>' +
+            '<div class="mp-status" id="mpStatus">' + status + '</div>') +
+        '</div></div>',
+      close,
+    )
+    $('mpLocalBtn').onclick = () => {
+      net.close()
+      mpMode = 'local'
+      mySeat = 0
+      close()
+      preMatch()
+    }
+    if ($('mpCreateBtn')) {
+      $('mpCreateBtn').onclick = async () => {
+        const u = $('mpUrl').value.trim() || wsDef
+        $('mpStatus').textContent = 'Connecting...'
+        try {
+          await net.createRoom(u, { side, overs: $('overs').value, venueIdx, pitchId, light, whites })
+        } catch (err) {
+          if ($('mpStatus')) $('mpStatus').textContent = err.message
+        }
+      }
+    }
+    if ($('mpJoinBtn')) {
+      $('mpJoinBtn').onclick = async () => {
+        const u = $('mpUrl').value.trim() || wsDef
+        const code = $('mpCode').value.trim().toUpperCase()
+        if (!code) {
+          $('mpStatus').textContent = 'Enter a 5-character room code.'
+          return
+        }
+        $('mpStatus').textContent = 'Joining ' + code + '...'
+        try {
+          await net.joinRoom(u, code, {})
+        } catch (err) {
+          if ($('mpStatus')) $('mpStatus').textContent = err.message
+        }
+      }
+    }
+    if ($('mpCopyBtn')) {
+      $('mpCopyBtn').onclick = () => {
+        try { navigator.clipboard?.writeText(roomCode) } catch {}
+        popup('COPIED ' + roomCode, 'small')
+      }
+    }
+    if ($('mpLeaveBtn')) {
+      $('mpLeaveBtn').onclick = () => {
+        net.close()
+        mpMode = 'cpu'
+        updateMpBadge()
+        render('Left room.', '')
+      }
+    }
+    if ($('mpOnlineStart')) {
+      $('mpOnlineStart').onclick = () => {
+        const cfg = {
+          type: 'start_match',
+          side: [...side],
+          overs: $('overs').value,
+          format: currentFormat(),
+          difficulty: $('difficulty').selectedIndex,
+          light,
+          whites,
+          venueIdx,
+          pitchId,
+          firstSide: Math.random() < 0.5 ? 0 : 1,
+        }
+        net.send(cfg)
+        launchOnlineMatch(cfg, 0)
+      }
+    }
+  }
+  render()
+}
+function launchOnlineMatch(cfg, seat) {
+  mpMode = 'online'
+  mySeat = seat
+  side = cfg.side
+  netsMode = false
+  teamsUI()
+  $('overs').value = cfg.format === 'test' ? 'test' : String(cfg.overs || '2')
+  if ($('overs').selectedIndex < 0) $('overs').value = '2'
+  syncFormat()
+  $('difficulty').selectedIndex = clamp(cfg.difficulty || 0, 0, $('difficulty').options.length - 1)
+  light = cfg.light
+  whites = cfg.whites
+  venueIdx = cfg.venueIdx
+  pitchId = cfg.pitchId
+  venue()
+  openingChoice = cfg.firstSide === 0 ? 'bat' : 'bowl'
+  begin()
+}
+net.on('created', (msg) => {
+  mpMode = 'online'
+  mySeat = 0
+  if (!overlay.hidden) openMultiplayer()
+})
+net.on('joined', () => {
+  mpMode = 'online'
+  mySeat = 1
+  if (!overlay.hidden) openMultiplayer()
+})
+net.on('peer_joined', () => {
+  if (!overlay.hidden) openMultiplayer()
+})
+net.on('error', (msg) => {
+  const el = $('mpStatus')
+  if (el) el.textContent = msg.message || 'Connection error.'
+})
+net.on('start_match', (cfg) => {
+  launchOnlineMatch(cfg, 1)
+})
+net.on('delivery', (pkt) => {
+  if (mpMode !== 'online' || !g) return
+  pendingDelivery = pkt
+  if (g.batting && g.phase === 'ready') {
+    g.around = !!pkt.around
+    g.delivery = delivery({
+      line: pkt.line,
+      length: pkt.length,
+      mode: pkt.mode,
+      around: !!pkt.around,
+      error: pkt.error || 0,
+      side: pkt.side || 1,
+      noBall: !!pkt.noBall,
+      bowler: g.bowler,
+      batter: g.batter,
+      conf: s.batters[s.striker].conf,
+      label: pkt.label || g.names[pkt.mode],
+      pitchType: pitchId,
+      wear: s.wear || 0,
+      stamina: s.bowling?.[s.bowler]?.stamina ?? 1,
+      freeHit: !!s.freeHit,
+    })
+    pendingDelivery = null
+    changePhase('run')
+  }
+})
+net.on('shot', (pkt) => {
+  if (mpMode !== 'online' || !g) return
+  pendingShot = pkt.shot
+  if (!g.batting) g.cpu = pkt.shot
+})
+net.on('run_call', (pkt) => {
+  if (mpMode === 'online' && g && g.runner) callRun(g.runner, !!pkt.cancel)
+})
+net.on('field', (pkt) => {
+  if (mpMode === 'online' && Array.isArray(pkt.pts)) {
+    pkt.pts.forEach((pt, i) => { if (field[i]) { field[i][0] = pt[0]; field[i][1] = pt[1] } })
+    if (g) {
+      g.fieldPreset = pkt.preset || 'Custom'
+      radar()
+    }
+  }
+})
+net.on('next_ball', () => {
+  if (mpMode === 'online' && g && g.phase === 'result') next(true)
+})
+net.on('peer_left', () => {
+  if (mpMode === 'online') {
+    mpMode = 'cpu'
+    updateMpBadge()
+    modal('Opponent disconnected', '<p>The other player left the match.</p><button id="mpExitOk" class="primary">Main menu</button>', null)
+    $('mpExitOk').onclick = menu
+  }
+})
+$('mpTab').onclick = openMultiplayer
+function menu() {
+  if (mpMode === 'online') net.close()
+  mpMode = 'cpu'
+  pendingDelivery = null
+  pendingShot = null
+  wt = null
+  show('walkthrough', false)
+  close()
+  g = null
+  paused = false
+  tour = null
+  series = null
+  openingChoice = null
+  match = null
+  updateMpBadge()
+  show('home', true)
+  show('game', false)
+  ambience(0)
+}
+function begin() {
+  unlock()
+  if (!scene) {
+    try {
+      scene = makeScene(game)
+    } catch (e) {
+      console.error(e)
+      modal(
+        '3D unavailable',
+        '<p>Powerplay needs WebGL 2. Enable hardware acceleration in Chrome or Edge and reopen the game.</p>',
+      )
+      return
+    }
+  }
+  close()
+  paused = false
+  show('game', true)
+  show('home', false)
+  const ov = $('overs').value
+  const format = currentFormat()
+  practice = netsMode
+  test = !practice && format === 'test'
+  limit = practice || test ? 6000 : Number(ov) * 6
+  level = $('difficulty').selectedIndex
+  scene.lighting(light)
+  scene.setVenue((venues[venueIdx] || venues[0]).id, pitchId)
+  match = []
+  const opening = practice ? (netsRole || 'bat') : (openingChoice || 'bat')
+  openingChoice = null
+  testFirst = opening === 'bat' ? 0 : 1
+  startInnings(testFirst)
+}
+function lineup(t, label) {
+  return (
+    '<div class="lineup"><h4>' + label + ' · ' + t.name + '</h4><ol>' +
+    t.order
+      .slice(0, 11)
+      .map((i, k) => {
+        const p = t.squad[i]
+        return (
+          '<li><b>' + (k + 1) + '</b> ' + p.name + (p.name === t.captain ? ' <em>(c)</em>' : '') +
+          '<small>' + roles[p.role] + (p.style !== '-' ? ' · ' + bowlingNames[p.style] : '') + '</small></li>'
+        )
+      })
+      .join('') +
+    '</ol></div>'
+  )
+}
+// Coin toss uses its own entropy so it never disturbs the deterministic match RNG.
+function coin() {
+  try {
+    const a = new Uint32Array(1)
+    crypto.getRandomValues(a)
+    return a[0] / 4294967296
+  } catch {
+    return Math.random()
+  }
+}
+function tossHeader(me, them, line) {
+  return (
+    '<div class="toss-teams"><div class="toss-team">' + me.flag + '<b>' + me.name + '</b></div>' +
+    '<span>vs</span><div class="toss-team">' + them.flag + '<b>' + them.name + '</b></div></div>' +
+    '<p class="toss-call">' + line + '</p>'
+  )
+}
+function pmSteps(active) {
+  return (
+    '<div class="pm-steps">' +
+    '<span class="done">1 Teams</span><span>/</span>' +
+    '<span class="' + (active === 1 ? 'cur' : 'done') + '">2 Playing XI</span><span>/</span>' +
+    '<span class="' + (active === 2 ? 'cur' : '') + '">3 Toss</span>' +
+    '</div>'
+  )
+}
+function showToss() {
+  const me = team(0), them = team(1)
+  modal(
+    'Toss',
+    pmSteps(2) +
+      tossHeader(me, them, 'Call the coin toss to decide who bats or bowls first.') +
+      '<div class="fieldbar"><button id="tossHeads" class="primary">Heads</button><button id="tossTails" class="secondary">Tails</button><button id="tossBack" class="secondary">Back to XI</button></div>',
+  )
+  const call = () => {
+    if (coin() < 0.5) {
+      modal(
+        'Toss',
+        pmSteps(2) +
+          tossHeader(me, them, 'You won the toss. Bat first or bowl first?') +
+          '<div class="fieldbar"><button id="tossBat" class="primary">Bat first</button><button id="tossBowl" class="secondary">Bowl first</button></div>',
+      )
+      $('tossBat').onclick = () => {
+        openingChoice = 'bat'
+        say(announceToss({ venue: (venues[venueIdx] || venues[0]).name, winner: me.name, decision: 'bat', battingTeam: me.name }), { mood: 'build', force: true })
+        begin()
+      }
+      $('tossBowl').onclick = () => {
+        openingChoice = 'bowl'
+        say(announceToss({ venue: (venues[venueIdx] || venues[0]).name, winner: me.name, decision: 'bowl', battingTeam: them.name }), { mood: 'build', force: true })
+        begin()
+      }
+    } else {
+      const cpuBat = coin() < 0.5
+      modal(
+        'Toss',
+        pmSteps(2) +
+          tossHeader(me, them, them.name + ' won the toss and will ' + (cpuBat ? 'bat' : 'bowl') + ' first.') +
+          '<div class="fieldbar"><button id="tossStart" class="primary">Start match</button></div>',
+      )
+      $('tossStart').onclick = () => {
+        openingChoice = cpuBat ? 'bowl' : 'bat'
+        say(announceToss({ venue: (venues[venueIdx] || venues[0]).name, winner: them.name, decision: cpuBat ? 'bat' : 'bowl', battingTeam: cpuBat ? them.name : me.name }), { mood: 'build', force: true })
+        begin()
+      }
+    }
+  }
+  $('tossHeads').onclick = call
+  $('tossTails').onclick = call
+  $('tossBack').onclick = () => preMatch(true)
+}
+function preMatch(keepBracket = false) {
+  unlock()
+  if (!keepBracket) {
+    tour = null
+    if (netsMode) {
+      practice = true
+      openingChoice = netsRole || 'bat'
+      begin()
+      return
+    }
+    series = null
+    if ($('series').value === 'cup') newCup()
+    if ($('series').value === 'series3') series = { wins: [0, 0], game: 1, runs: {}, bowl: {} }
+  }
+  const me = team(0), them = team(1)
+  modal(
+    'Confirm Playing XI',
+    pmSteps(1) +
+      tossHeader(me, them, 'Review both XIs, edit your lineup if needed, then proceed to the toss.') +
+      '<div class="lineups">' + lineup(me, 'You') + lineup(them, 'Opponent') + '</div>' +
+      '<div class="fieldbar"><button id="pmEditXi" class="secondary">Edit XI</button><button id="pmToss" class="primary">Proceed to Toss →</button></div>',
+  )
+  $('pmEditXi').onclick = () => selectionScreen(teams[side[0]], modal, () => preMatch(true), save)
+  $('pmToss').onclick = showToss
+}
+function newCup() {
+  const pool = teams
+    .map((t, i) => i)
+    .filter((i) => teams[i].category === teams[side[0]].category && i !== side[0])
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[pool[i], pool[j]] = [pool[j], pool[i]]
+  }
+  tour = { stage: 'semi', rival: pool[0], others: pool.slice(1, 3) }
+  side = [side[0], pool[0]]
+  teamsUI()
+}
+$('start').onclick = () => preMatch(false)
+function updateSaveBar() {
+  const bar = $('savebar')
+  if (bar) bar.hidden = !read('save', null)
+}
+function saveMatch() {
+  if (!g || !s || !match) return false
+  save('save', {
+    v: 1, side, limit, target, level, light, whites, tour, series, practice, test, testFirst,
+    match, sIndex: match.length - 1,
+    mode: g.mode, line: g.line, length: g.length, angle: g.angle,
+    camera: g.camera, fieldPreset: g.fieldPreset,
+  })
+  updateSaveBar()
+  return true
+}
+function resumeSaved() {
+  const sv = read('save', null)
+  if (!sv || sv.v !== 1) return
+  unlock()
+  if (!scene) {
+    try {
+      scene = makeScene(game)
+    } catch (e) {
+      console.error(e)
+      modal('3D unavailable', '<p>Powerplay needs WebGL 2. Enable hardware acceleration in Chrome or Edge and reopen the game.</p>')
+      return
+    }
+  }
+  close()
+  paused = false
+  show('game', true)
+  show('home', false)
+  side = sv.side
+  limit = sv.limit
+  target = sv.target
+  level = sv.level
+  tour = sv.tour || null
+  series = sv.series || null
+  practice = !!sv.practice
+  test = !!sv.test
+  testFirst = sv.testFirst || 0
+  if (whites !== sv.whites) {
+    whites = sv.whites
+    save('whites', whites)
+    venue()
+  }
+  light = sv.light
+  scene.lighting(light)
+  scene.setVenue((venues[venueIdx] || venues[0]).id, pitchId)
+  match = sv.match
+  match.saved = false
+  s = match[sv.sIndex]
+  g = { batting: s.side === 0, mode: sv.mode, line: sv.line, length: sv.length, angle: sv.angle, camera: sv.camera, repeat: 0, prev: '', fieldPreset: sv.fieldPreset }
+  ready()
+  g.mode = sv.mode
+  g.line = sv.line
+  g.length = sv.length
+  g.angle = sv.angle
+  g.camera = s.side === 0 ? camPrefs.batCam : camPrefs.bowlCam
+  syncCam()
+  g.fieldPreset = setField(sv.fieldPreset)
+  radar()
+  controls()
+}
+function deleteSave() {
+  try {
+    localStorage.removeItem('pp-save')
+  } catch {}
+  updateSaveBar()
+}
+$('resumeSave').onclick = resumeSaved
+$('deleteSave').onclick = deleteSave
+updateSaveBar()
+function testTotal(side) {
+  return match.filter((a) => a.side === side).reduce((n, a) => n + a.score, 0)
+}
+function startInnings(i) {
+  close()
+  s = innings(i)
+  if (test) target = match.length === 3 ? testTotal(1 - i) - testTotal(i) + 1 : 0
+  else target = match.length ? match[0].score + 1 : 0
+  match.push(s)
+  ready()
+}
+function chooseBowler(){
+  const opp=team(1-s.side)
+  const over=Math.floor(s.balls/6)
+  if(s.balls%6||s.history.at(-1)==='Wd')return
+  const options=opp.attack.filter(i=>i!==s.previousBowler)
+  modal('Select bowler','<p>Over '+(over+1)+' · '+opp.name+'</p>'+options.map(i=>{
+   const p=opp.xi[i];return '<button class="selection" data-bowler="'+i+'"><span>'+p.name+'<small>'+bowlingNames[p.style]+'</small></span><i>'+(i===s.bowler?'✓':'+')+'</i></button>'
+  }).join(''))
+  $('panel').querySelectorAll('[data-bowler]').forEach(btn=>btn.onclick=()=>{
+   s.bowler=Number(btn.dataset.bowler)
+   close();ready()
+  })
+}
+const wtGuides = {
+  bat: [
+    {
+      title: 'Aim & Hitting Arc',
+      body: 'Use the Arrow keys to steer your shot direction. The lime cone shows ground shots; hold Shift for the gold loft arc or W for the cyan block.',
+    },
+    {
+      title: 'Crease Shuffle & Footwork',
+      body: 'Hold Z or X before release to shuffle across the crease and open angles. Press Q to switch between Auto, Front, and Back foot.',
+    },
+    {
+      title: 'Timing & Creative Shots',
+      body: 'Watch the meter and press S in the green zone. Use Shift+S to loft, W to defend, or E / T / Y / U for Scoop, Helicopter, Reverse Sweep, and Uppercut.',
+    },
+    {
+      title: 'Live Trial Balls',
+      body: 'Play 2 unrecorded trial balls to dial in your timing and shots. Trial runs and wickets do not count toward the match.',
+    },
+  ],
+  bowl: [
+    {
+      title: 'Target & Powerplay Rules',
+      body: 'Move the bounce marker with the Arrows (or click the pitch): green is yorker/full, amber is good length, red is short. Press V for presets or G to drag fielders (max 2 outside in Powerplay).',
+    },
+    {
+      title: '8-Delivery Arsenal & Side',
+      body: 'Press 1 to 8 to pick from stock, swing, cutter, knuckle, reverse swing, zooter, googly, mystery, or teesra deliveries. Press O for Over or Around the wicket.',
+    },
+    {
+      title: 'Release Meter & Catch QTE',
+      body: 'Press Enter to run up, then hit S or Space in the green release band (late risks a No Ball and Free Hit). When a catch pops up, click or press S in the green ring.',
+    },
+    {
+      title: 'Live Trial Balls',
+      body: 'Bowl 2 unrecorded trial balls to test your line, length, and release timing. Trial balls do not count toward the match.',
+    },
+  ],
+}
+function startWalkthrough(role, manual = false) {
+  if (!g) return
+  if (!manual && role === 'bat' && tutBatDone) return
+  if (!manual && role === 'bowl' && tutBowlDone) return
+  wt = { role, step: 0, trialsLeft: 2, totalTrials: 2, inTrial: false }
+  renderWalkthrough()
+}
+function finishWalkthrough(skipped = false) {
+  if (!wt) return
+  if (wt.role === 'bat') {
+    tutBatDone = true
+    save('tutBatDone', true)
+  } else {
+    tutBowlDone = true
+    save('tutBowlDone', true)
+  }
+  const doneRole = wt.role
+  wt = null
+  show('walkthrough', false)
+  popup(skipped ? 'WALKTHROUGH SKIPPED' : (doneRole === 'bat' ? 'BATTING READY' : 'BOWLING READY'), 'small')
+  if (g) ready()
+}
+function renderWalkthrough() {
+  const el = $('walkthrough')
+  if (!el) return
+  if (!wt || !g || paused) {
+    el.hidden = true
+    return
+  }
+  const steps = wtGuides[wt.role]
+  const cur = steps[wt.step]
+  const isTrial = wt.step === steps.length - 1
+  const pct = Math.round(((wt.step + 1) / steps.length) * 100)
+  let nextLabel = 'Next →'
+  if (isTrial) {
+    if (wt.trialsLeft <= 0) nextLabel = 'Start match →'
+    else if (g.phase === 'result') nextLabel = 'Next trial (' + wt.trialsLeft + ' left)'
+    else nextLabel = wt.role === 'bat' ? 'Face trial (' + wt.trialsLeft + ')' : 'Bowl trial (' + wt.trialsLeft + ')'
+  }
+  const badgeText = isTrial
+    ? (wt.role === 'bat' ? 'Batting trial' : 'Bowling trial') + ' · ' + Math.max(0, wt.trialsLeft) + '/' + wt.totalTrials + ' left'
+    : (wt.role === 'bat' ? 'Batting guide' : 'Bowling guide')
+  el.hidden = false
+  el.innerHTML =
+    '<div class="wt-top"><span class="wt-badge">' + badgeText + '</span><span class="wt-step">Step ' + (wt.step + 1) + ' of ' + steps.length + '</span></div>' +
+    '<h4>' + cur.title + '</h4>' +
+    '<p>' + cur.body + '</p>' +
+    '<div class="wt-bar"><i style="width:' + pct + '%"></i></div>' +
+    '<div class="wt-actions">' +
+    '<button type="button" class="wt-skip" id="wtSkip">Skip</button>' +
+    '<button type="button" class="wt-next" id="wtNext">' + nextLabel + '</button>' +
+    '</div>'
+  $('wtSkip').onclick = () => finishWalkthrough(true)
+  $('wtNext').onclick = () => {
+    if (!wt) return
+    if (wt.step < steps.length - 1) {
+      wt.step++
+      renderWalkthrough()
+      return
+    }
+    if (wt.trialsLeft <= 0) {
+      finishWalkthrough(false)
+      return
+    }
+    if (g.phase === 'result') next()
+    else if (g.phase === 'ready') play()
+  }
+}
+function ready() {
+  const opp=team(1-s.side), over=Math.floor(s.balls/6)
+  if(s.over!==over){
+    s.previousBowler=s.bowler
+    s.over=over
+    s.bowler=bowlOrder(opp,over)
+    if(s.bowler===s.previousBowler)s.bowler=opp.attack.find(i=>i!==s.previousBowler)
+  }
+  const bowler=opp.xi[s.bowler],batter=team(s.side).xi[s.striker]
+  const pace=isPace(bowler)
+  const names=bowlingArsenal(bowler)
+  const same = g && g.batting === (s.side === 0) && s.balls > 0
+  g = {
+    bowler,batter,names,pace,hand:batter.hand==='L'?-1:1,arm:['pl','sla','lws'].includes(bowler.style)?-1:1,
+    ballSeq: (s.balls || 0) + (s.wides || 0) + (s.noBalls || 0),
+    batting: mpMode === 'local' ? true : mpMode === 'online' ? s.side === mySeat : s.side === 0,
+    phase: 'ready',
+    clock: 0,
+    time: 0,
+    post: 0,
+    progress: 0,
+    shot: null,
+    delivery: null,
+    res: null,
+    replay: false,
+    mode: same ? clamp(g.mode || 0, 0, names.length - 1) : 0,
+    around: same ? !!g.around : false,
+    line: same ? g.line : 0,
+    length: same ? g.length : 5.2,
+    fieldPreset: same ? g.fieldPreset : 'Balanced',
+    angle: same ? g.angle : 0,
+    foot: same ? g.foot || 'auto' : 'auto',
+    creaseX: same ? g.creaseX || 0 : 0,
+    loftPreview: false,
+    blockPreview: false,
+    wear: s.wear || 0,
+    milestone: 0,
+    jumboText: (venues[venueIdx] || venues[0]).name.toUpperCase() + '|' + team(s.side).code + ' ' + s.score + '/' + s.wickets + '|' + overText(s.balls) + ' OV · ' + (pitchTypes[pitchId]?.label || 'Normal').toUpperCase(),
+    camera: s.side === 0 ? camPrefs.batCam : camPrefs.bowlCam,
+    camHeight: camPrefs.height,
+    camZoom: camPrefs.zoom,
+    camFollow: camPrefs.follow,
+    repeat: same ? g.repeat : 0,
+    prev: same ? g.prev : '',
+  }
+  // The player sets the field while bowling; the CPU captain reads the situation while batting.
+  const rule = fieldingRule(s.balls, limit, test, practice)
+  const prevRulePhase = s.rulePhase
+  s.rulePhase = rule.phase
+  if (g.batting) {
+    g.fieldPreset = setField(aiFieldFor())
+    const fixed = enforceFieldRule(field, rule.maxOutside)
+    if (fixed.moved) fixed.pts.forEach((p, i) => { field[i][0] = p[0]; field[i][1] = p[1] })
+  } else {
+    g.fieldPreset = setField(g.fieldPreset || (rule.phase === 'P1' ? 'Powerplay' : 'Balanced'))
+    const fixed = enforceFieldRule(field, rule.maxOutside)
+    if (fixed.moved) {
+      fixed.pts.forEach((p, i) => { field[i][0] = p[0]; field[i][1] = p[1] })
+      g.fieldPreset = 'Custom'
+    }
+    if (prevRulePhase && prevRulePhase !== rule.phase) {
+      popup(rule.label.toUpperCase() + ' · MAX ' + rule.maxOutside + ' OUTSIDE', 'small')
+    } else if (s.balls === 0 && !practice && !test) {
+      popup('POWERPLAY · MAX ' + rule.maxOutside + ' OUTSIDE', 'small')
+    } else if (fixed.moved) {
+      popup('FIELD ADJUSTED · MAX ' + rule.maxOutside + ' OUTSIDE', 'small')
+    }
+  }
+  updateMpBadge()
+  $('runners').innerHTML = ''
+  hideCatchQte()
+  if ($('hawkeye-slot')) $('hawkeye-slot').innerHTML = ''
+  scene.roster(team(s.side),opp,s)
+  $('board').style.setProperty('--team',team(s.side).colour)
+  $('monitor').innerHTML='<div>'+opp.players[s.bowler]+' <span> · '+(pace?'PACE':'SPIN')+' · '+Math.round((s.bowling?.[s.bowler]?.stamina??1)*100)+'%</span></div>'
+  $('event').innerHTML = ''
+  show('meter', false)
+  board()
+  controls()
+  radar()
+  ambience(0.042)
+  $('commentary').parentElement.className = 'ticker'
+  const badge = $('ticker').querySelector('span')
+  if (badge) badge.textContent = s.freeHit ? 'FREE HIT' : practice ? 'PRACTICE' : tour ? (tour.stage === 'final' ? 'FINAL' : 'SEMI-FINAL') : 'LIVE'
+  const buildLine = buildUp({
+    batter: team(s.side).players[s.striker],
+    bowler: opp.players[s.bowler],
+    overs: overText(s.balls),
+    score: s.score + '/' + s.wickets,
+    target,
+    needed: target ? Math.max(0, target - s.score) : 0,
+    ballsLeft: limit - s.balls,
+    freeHit: s.freeHit,
+    balls: s.balls,
+    wickets: s.wickets,
+    batterRuns: s.batters[s.striker]?.runs || 0,
+    history: s.history,
+    ruleLabel: rule.label,
+    ruleChanged: !!(prevRulePhase && prevRulePhase !== rule.phase),
+    newOver: s.balls > 0 && s.balls % 6 === 0 && s.history.at(-1) !== 'Wd',
+    venue: (venues[venueIdx] || venues[0]).name,
+    teamName: team(s.side).name,
+  })
+  $('commentary').textContent = buildLine
+  const importantBuild =
+    s.freeHit ||
+    (prevRulePhase && prevRulePhase !== rule.phase) ||
+    (s.balls > 0 && s.balls % 6 === 0) ||
+    (s.batters[s.striker]?.runs >= 44 && s.batters[s.striker]?.runs < 50) ||
+    (s.batters[s.striker]?.runs >= 94 && s.batters[s.striker]?.runs < 100) ||
+    (target && limit - s.balls <= 12) ||
+    s.history.slice(-2).every((x) => x === 'W') ||
+    s.history.slice(-2).every((x) => x === 4 || x === 6)
+  if (importantBuild && s.balls > 0) {
+    say(buildLine, { mood: 'build', force: false })
+  }
+  if (mpMode === 'cpu' && !practice && !wt && s.balls === 0 && !s.history.length) {
+    if (g.batting && !tutBatDone) startWalkthrough('bat')
+    else if (!g.batting && !tutBowlDone) startWalkthrough('bowl')
+  } else if (wt) {
+    renderWalkthrough()
+  }
+}
+function board() {
+  scoreboard(s, team(s.side), team(1 - s.side), limit, target, practice, test)
+}
+function radar() {
+  const mirror = camFacing()
+  const cx = 70 + mirror * (g.creaseX || 0) * 14
+  const cy = 78
+  const r = g.blockPreview ? 22 : g.loftPreview ? 62 : 55
+  const spread = g.blockPreview ? 0.28 : 0.26
+  const x = cx + mirror * r * Math.sin(g.angle)
+  const y = cy - r * Math.cos(g.angle)
+  const x1 = cx + mirror * r * Math.sin(g.angle - spread)
+  const y1 = cy - r * Math.cos(g.angle - spread)
+  const x2 = cx + mirror * r * Math.sin(g.angle + spread)
+  const y2 = cy - r * Math.cos(g.angle + spread)
+  const arcCol = g.blockPreview ? '#4be1ff' : g.loftPreview ? '#ffc83d' : '#bcff43'
+  const bSideX = 70 + mirror * g.arm * (g.around ? -1 : 1) * 9
+  const creaseLabel =
+    (g.creaseX || 0) > 0.12 ? (g.hand === 1 ? 'OFF' : 'LEG') : (g.creaseX || 0) < -0.12 ? (g.hand === 1 ? 'LEG' : 'OFF') : 'MID'
+  const rule = fieldingRule(s.balls, limit, test, practice)
+  const outIdx = new Set(outsideFielders(field))
+  const illegalOut = outIdx.size > rule.maxOutside
+  const ringR = Math.round(innerRing * (68 / 66))
+  $('radar').innerHTML =
+    '<svg viewBox="0 0 140 140"><circle cx="70" cy="70" r="68" fill="#081932bf" stroke="#ffffffa6"/><circle cx="70" cy="70" r="' + ringR + '" fill="none" stroke="#ffffff68" stroke-dasharray="3 4"/><rect x="67" y="59" width="6" height="22" fill="#dccda7"/>' +
+    (g.batting
+      ? '<path d="M' +
+        cx.toFixed(1) +
+        ' ' +
+        cy +
+        'L' +
+        x1.toFixed(1) +
+        ' ' +
+        y1.toFixed(1) +
+        'A' +
+        r +
+        ' ' +
+        r +
+        ' 0 0 ' +
+        (mirror > 0 ? 1 : 0) +
+        ' ' +
+        x2.toFixed(1) +
+        ' ' +
+        y2.toFixed(1) +
+        'Z" fill="' +
+        arcCol +
+        '38" stroke="' +
+        arcCol +
+        '99" stroke-width="1"/>' +
+        '<path d="M' +
+        cx.toFixed(1) +
+        ' ' +
+        cy +
+        'L' +
+        x.toFixed(1) +
+        ' ' +
+        y.toFixed(1) +
+        '" stroke="' +
+        arcCol +
+        '" stroke-width="2.6"/><circle cx="' +
+        x.toFixed(1) +
+        '" cy="' +
+        y.toFixed(1) +
+        '" r="3.6" fill="' +
+        arcCol +
+        '"/><circle cx="' +
+        cx.toFixed(1) +
+        '" cy="' +
+        cy +
+        '" r="2.8" fill="#fff"/>' +
+        '<text x="70" y="129" text-anchor="middle" fill="' +
+        arcCol +
+        '" font-size="9.5" font-weight="800" stroke="none">' +
+        creaseLabel +
+        (g.loftPreview ? ' · LOFT' : g.blockPreview ? ' · DEF' : '') +
+        '</text>'
+      : '<circle cx="' +
+        bSideX.toFixed(1) +
+        '" cy="56" r="3.4" fill="#ffc83d"/><text x="70" y="129" text-anchor="middle" fill="' +
+        (illegalOut ? '#ff6b7a' : '#ffc83d') +
+        '" font-size="8.6" font-weight="800" stroke="none">' +
+        (g.around ? 'AROUND' : 'OVER') +
+        ' · ' +
+        outIdx.size +
+        '/' +
+        rule.maxOutside +
+        ' OUT</text>') +
+    field
+      .map(([a, b], i) => {
+        const isOut = outIdx.has(i)
+        const fill = isOut ? (illegalOut ? '#ff5a6a' : '#ffd166') : '#f6fbff'
+        return '<circle cx="' + (70 + mirror * a) + '" cy="' + (70 + b) + '" r="' + (isOut ? '3.7' : '3.2') + '" fill="' + fill + '"/>'
+      })
+      .join('') +
+    '</svg>'
+}
+const button = (action, label, key = '', cls = 'pick') =>
+  '<button data-action="' +
+  action +
+  '" class="' +
+  cls +
+  '">' +
+  (key ? '<kbd>' + key + '</kbd>' : '') +
+  label +
+  '</button>'
+function controls() {
+  const { phase, batting, mode, replay } = g
+  let hint = '',
+    line = ''
+  if (replay) {
+    line = button('skip', 'End replay', 'Enter')
+    hint = 'REPLAY &nbsp; • &nbsp; Slow motion'
+  } else if (phase === 'ready') {
+    if (batting) {
+      const fLabel = g.foot === 'front' ? 'Front foot' : g.foot === 'back' ? 'Back foot' : 'Auto foot'
+      hint = mpMode === 'online'
+        ? (s.freeHit ? 'FREE HIT &nbsp;·&nbsp; ' : '') + 'Waiting for opponent bowler &nbsp;·&nbsp; Arrows aim &nbsp;·&nbsp; Z/X crease'
+        : (s.freeHit ? 'FREE HIT &nbsp;·&nbsp; ' : '') + 'Arrows aim &nbsp;·&nbsp; Z/X shuffle crease &nbsp;·&nbsp; Hold Shift for Loft arc'
+      line =
+        button('shuffleL', '←', 'Z') +
+        button('shuffleR', '→', 'X') +
+        button('foot', fLabel, 'Q') +
+        (mpMode === 'online' ? '' : button('play', 'Face ball', 'Enter', 'primary'))
+    } else {
+      const rule = fieldingRule(s.balls, limit, test, practice)
+      const outCount = outsideFielders(field).length
+      hint =
+        '<span class="field-rule-tag">' +
+        rule.label +
+        ' · ' +
+        outCount +
+        '/' +
+        rule.maxOutside +
+        ' outside</span> &nbsp;·&nbsp; ' +
+        lengthName(g.length) +
+        ' &nbsp;·&nbsp; ' +
+        (g.around ? 'Around' : 'Over') +
+        ' the wicket &nbsp;·&nbsp; 1–8 delivery'
+      line =
+        (s.balls % 6 === 0 && s.history.at(-1) !== 'Wd' ? button('chooseBowler', 'Bowler', 'F') : '') +
+        g.names
+          .map((m, i) => button('mode' + i, m, i + 1, i === mode ? 'pick selected' : 'pick'))
+          .join('') +
+        button('around', g.around ? 'Around' : 'Over', 'O') +
+        button('field', g.fieldPreset, 'V') +
+        button('fieldedit', 'Set field', 'G') +
+        button('play', 'Run up', 'Enter', 'primary')
+    }
+  } else if ((phase === 'run' || phase === 'flight') && batting && !g.shot) {
+    line =
+      button('ground', 'Play', 'S') +
+      button('loft', 'Loft', 'Shift+S') +
+      button('advance', 'Advance', 'D') +
+      button('block', 'Block', 'W') +
+      button('scoop', 'Scoop', 'E') +
+      button('helicopter', 'Heli', 'T') +
+      button('reverse', 'Rev', 'Y') +
+      button('uppercut', 'Uppercut', 'U')
+    } else if (phase === 'hit' && batting && (!g.res.miss || g.res.byes)) {
+      line = button('go', 'Run', 'D', 'primary') + button('cancel', 'Cancel', 'A')
+  } else if (phase === 'run' && !batting) {
+    line = button('release', 'Release', 'S', 'primary')
+  } else if (phase === 'result') {
+    const ended = done(s, limit, target)
+    const secs = ended || (wt && wt.trialsLeft <= 0) ? 0 : Math.max(1, Math.ceil(5 - (g.clock || 0)))
+    line =
+      button('replay', 'Replay', 'R') +
+      button(
+        'next',
+        wt
+          ? (wt.trialsLeft <= 0 ? 'Start match' : 'Next trial (' + secs + 's)')
+          : ended
+            ? (target ? 'Match result' : 'Innings break')
+            : 'Next ball (' + secs + 's)',
+        'Enter',
+        'primary',
+      )
+  }
+  dock.innerHTML =
+    (hint ? '<div class="hint">' + hint + '</div>' : '') +
+    (line ? '<div class="line">' + line + '</div>' : '')
+}
+function changePhase(phase) {
+  g.phase = phase
+  g.clock = 0
+  controls()
+  if (wt) renderWalkthrough()
+}
+function bowl(params){
+  return delivery({
+    ...params,
+    around: !!g.around,
+    bowler: g.bowler,
+    batter: g.batter,
+    conf: s.batters[s.striker].conf,
+    label: g.names[params.mode],
+    pitchType: pitchId,
+    wear: s.wear || 0,
+    stamina: s.bowling?.[s.bowler]?.stamina ?? 1,
+    freeHit: !!s.freeHit,
+  })
+}
+function play() {
+  if (mpMode === 'online' && g.batting) return // Batter waits for bowler's synced delivery packet
+  if (wt && wt.step < wtGuides[wt.role].length - 1) {
+    wt.step = wtGuides[wt.role].length - 1
+    renderWalkthrough()
+  }
+  if (g.batting) {
+    const mode = Math.floor(Math.random() * 3)
+    g.delivery = bowl({
+      line: (Math.random() - 0.5) * 0.61,
+      length: 2 + Math.random() * 6,
+      mode,
+      side: Math.random() > 0.5 ? 1 : -1,
+    })
+  } else {
+    g.error = undefined
+    show('meter', true)
+  }
+  changePhase('run')
+}
+function release() {
+  if (g.error !== undefined) return
+  g.error = clamp((g.clock - 1.27) * 2.25, -1, 1)
+  const id = g.mode + '-' + Math.round(g.line * 4) + '-' + Math.round(g.length)
+  g.repeat = g.prev === id ? g.repeat + 1 : 0
+  g.prev = id
+  const error = g.error * [0.62, 0.87, 1][level]
+  const isNoBall = g.error > 0.88 && !practice
+  const sideDir = g.line > 0 ? -1 : 1
+  g.delivery = bowl({
+    line: g.line,
+    length: g.length,
+    mode: g.mode,
+    error,
+    side: sideDir,
+    noBall: isNoBall,
+  })
+  if (mpMode === 'online') {
+    pendingShot = null
+    g.cpu = null
+    net.send({
+      type: 'delivery',
+      line: g.line,
+      length: g.length,
+      mode: g.mode,
+      around: !!g.around,
+      error,
+      side: sideDir,
+      noBall: isNoBall,
+      label: g.names[g.mode],
+    })
+  } else {
+    g.cpu = computerShot(
+      g.delivery,
+      error,
+      level,
+      g.repeat,
+      target ? ((target - s.score) * 6) / (limit - s.balls) : 7,
+    )
+  }
+  const perfect = Math.abs(g.error) < 0.18
+  dock.innerHTML =
+    '<div class="hint">' +
+    (isNoBall ? 'OVERSTEPPED — NO BALL!' : perfect ? 'Perfect release' : g.error < 0 ? 'Early release' : 'Late release') +
+    '</div>'
+  popup(isNoBall ? 'NO BALL!' : perfect ? 'PERFECT' : g.error < 0 ? 'EARLY' : 'LATE', isNoBall ? 'bad' : perfect ? 'good' : 'bad')
+}
+function swing(type, advance = false, style = '') {
+  if (g.shot || !g.batting || g.replay) return
+  if (g.phase === 'flight' || (g.phase === 'run' && g.clock > 1.38)) {
+    g.shot = { angle: g.angle, t: g.progress, type, advance, style, foot: g.foot || 'auto', creaseX: g.creaseX || 0 }
+    if (mpMode === 'online') net.send({ type: 'shot', shot: g.shot })
+    controls()
+  }
+}
+function replay() {
+  g.replay = true
+  g.progress = 0
+  g.post = 0
+  g.shot = null
+  g.bounced = false
+  g.sounded = false
+  $('event').innerHTML = ''
+  if ($('hawkeye-slot') && g.res?.hawkEye && (g.res.miss || g.res.out === 'Lbw' || g.res.out === 'Bowled')) {
+    $('hawkeye-slot').innerHTML = hawkEyeBadge(g.res)
+  }
+  changePhase('run')
+  g.clock = 0.77
+  popup('')
+}
+function popup(text, kind = '') {
+  const el = $('popup')
+  if (!el) return
+  el.textContent = text
+  el.className = text ? 'show ' + kind : ''
+}
+function aiFieldFor() {
+  const rule = fieldingRule(s.balls, limit, test, practice)
+  if (rule.phase === 'P1') return 'Powerplay'
+  if (rule.phase === 'P2' && rule.maxOutside <= 4) return 'Balanced'
+  const prog = s.balls / Math.max(1, limit)
+  return prog > 0.78 ? 'Death' : s.wickets > 3 ? 'Defending' : 'Balanced'
+}
+function cycleField() {
+  if (!g || g.batting || g.phase !== 'ready') return
+  const rule = fieldingRule(s.balls, limit, test, practice)
+  const legal = fieldNames.filter((n) => outsideFielders(fieldPresets[n]).length <= rule.maxOutside)
+  const pool = legal.length ? legal : fieldNames
+  const curIdx = pool.indexOf(g.fieldPreset)
+  const nextName = pool[(curIdx + 1) % pool.length]
+  g.fieldPreset = setField(nextName)
+  const fixed = enforceFieldRule(field, rule.maxOutside)
+  if (fixed.moved) fixed.pts.forEach((p, i) => { field[i][0] = p[0]; field[i][1] = p[1] })
+  if (mpMode === 'online') net.send({ type: 'field', preset: g.fieldPreset, pts: field.map((p) => [...p]) })
+  radar()
+  controls()
+  popup(g.fieldPreset.toUpperCase() + ' (' + outsideFielders(field).length + '/' + rule.maxOutside + ' OUT)', 'small')
+}
+function openFieldEditor(reopen = null) {
+  if (!g) return
+  popup('')
+  paused = true
+  held.clear()
+  ambience(0)
+  const rule = fieldingRule(s.balls, limit, test, practice)
+  const SCALE = 142 / 66, C = 150
+  const ringPx = innerRing * SCALE
+  let pts = field.map((p) => [...p])
+  let activePreset = g.fieldPreset || 'Custom'
+  let drag = -1
+  const toSvg = (p) => [C + p[0] * SCALE, C + p[1] * SCALE]
+  const fromSvg = (sx, sy) => {
+    let x = (sx - C) / SCALE, z = (sy - C) / SCALE
+    const d = Math.hypot(x, z)
+    if (d > 61) {
+      x *= 61 / d
+      z *= 61 / d
+    }
+    if (Math.abs(x) < 6 && Math.abs(z) < 19) x = Math.sign(x || 1) * 6
+    return [Math.round(x * 10) / 10, Math.round(z * 10) / 10]
+  }
+  const finish = () => {
+    close()
+    paused = false
+    if (reopen) reopen()
+    else if (g) ambience(0.042)
+  }
+  const presetButtons = Object.keys(fieldPresets)
+    .filter((n) => n !== 'Custom')
+    .map((n) => {
+      const nOut = outsideFielders(fieldPresets[n]).length
+      const illegal = nOut > rule.maxOutside
+      return (
+        '<button type="button" data-preset="' +
+        n +
+        '" class="' +
+        (activePreset === n ? 'chosen ' : '') +
+        (illegal ? 'restricted' : '') +
+        '" title="' +
+        nOut +
+        ' outside circle' +
+        (illegal ? ' — exceeds ' + rule.label + ' limit of ' + rule.maxOutside : '') +
+        '">' +
+        n +
+        ' <small>(' +
+        nOut +
+        ')</small></button>'
+      )
+    })
+    .join('')
+  const mark = (i) => {
+    const [sx, sy] = toSvg(pts[i])
+    return (
+      '<g class="fielder' + (i === 0 ? ' fixed' : '') + '" data-i="' + i + '" transform="translate(' + sx.toFixed(1) + ',' + sy.toFixed(1) + ')"><circle r="' + (i === 0 ? 10 : 13) + '"/><text y="4.5">' + (i === 0 ? 'K' : i) + '</text></g>'
+    )
+  }
+  modal(
+    'Field settings',
+    '<div id="fieldRule" class="field-rule"><div><strong>' +
+      rule.label +
+      '</strong><small>' +
+      rule.note +
+      '</small></div><span class="count" id="fieldCount">0/' +
+      rule.maxOutside +
+      ' OUT</span></div>' +
+      '<div class="field-presets" id="fieldPresets">' +
+      presetButtons +
+      '</div>' +
+      '<div class="fieldmap"><svg viewBox="0 0 300 300" id="fieldsvg">' +
+      '<circle cx="150" cy="150" r="142" class="rope"/>' +
+      '<circle cx="150" cy="150" r="' + ringPx.toFixed(1) + '" class="ring"/>' +
+      '<rect x="146" y="125" width="8" height="50" class="strip"/>' +
+      '<rect x="146" y="137" width="8" height="1.6" class="crease"/>' +
+      '<rect x="146" y="161" width="8" height="1.6" class="crease"/>' +
+      [1, 2, 3, 4, 5, 6, 7, 8, 9].map(mark).join('') +
+      mark(0) +
+      '</svg></div>' +
+      '<div class="fieldbar"><button id="fieldSave" class="primary">Save &amp; apply</button><button id="fieldFix" class="secondary" hidden>Pull excess inside</button><button id="fieldReset" class="secondary">Legal default</button></div>',
+    finish,
+  )
+  const svg = $('fieldsvg')
+  const update = () => {
+    const outList = outsideFielders(pts)
+    const outSet = new Set(outList)
+    const over = outList.length > rule.maxOutside
+    for (let i = 0; i < 10; i++) {
+      const el = svg.querySelector('[data-i="' + i + '"]')
+      const [sx, sy] = toSvg(pts[i])
+      el.setAttribute('transform', 'translate(' + sx.toFixed(1) + ',' + sy.toFixed(1) + ')')
+      if (i > 0) {
+        el.classList.toggle('out', outSet.has(i) && !over)
+        el.classList.toggle('illegal', outSet.has(i) && over)
+      }
+    }
+    const ruleEl = $('fieldRule')
+    ruleEl.classList.toggle('over', over)
+    $('fieldCount').textContent = outList.length + ' / ' + rule.maxOutside + ' OUT'
+    const small = ruleEl.querySelector('small')
+    small.textContent = over
+      ? rule.label + ': max ' + rule.maxOutside + ' outside! Move ' + (outList.length - rule.maxOutside) + ' inside the circle.'
+      : rule.note
+    $('fieldSave').disabled = over
+    $('fieldFix').hidden = !over
+    $('fieldPresets').querySelectorAll('button').forEach((b) => {
+      b.classList.toggle('chosen', b.dataset.preset === activePreset)
+    })
+  }
+  update()
+  $('fieldPresets').querySelectorAll('[data-preset]').forEach((b) => {
+    b.onclick = () => {
+      activePreset = b.dataset.preset
+      pts = fieldPresets[activePreset].map((p) => [...p])
+      update()
+    }
+  })
+  svg.querySelectorAll('.fielder:not(.fixed)').forEach((el) => {
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault()
+      drag = +el.dataset.i
+      activePreset = 'Custom'
+      el.classList.add('dragging')
+      try {
+        svg.setPointerCapture(e.pointerId)
+      } catch {}
+    })
+  })
+  svg.addEventListener('pointermove', (e) => {
+    if (drag < 0) return
+    const r = svg.getBoundingClientRect()
+    const sx = ((e.clientX - r.left) / r.width) * 300
+    const sy = ((e.clientY - r.top) / r.height) * 300
+    pts[drag] = fromSvg(sx, sy)
+    update()
+  })
+  const drop = () => {
+    if (drag >= 0) svg.querySelector('[data-i="' + drag + '"]')?.classList.remove('dragging')
+    drag = -1
+  }
+  svg.addEventListener('pointerup', drop)
+  svg.addEventListener('pointercancel', drop)
+  $('fieldFix').onclick = () => {
+    pts = enforceFieldRule(pts, rule.maxOutside).pts
+    activePreset = 'Custom'
+    update()
+  }
+  $('fieldReset').onclick = () => {
+    const def = rule.phase === 'P1' ? 'Powerplay' : 'Balanced'
+    activePreset = def
+    pts = fieldPresets[def].map((p) => [...p])
+    update()
+  }
+  $('fieldSave').onclick = () => {
+    if (outsideFielders(pts).length > rule.maxOutside) return
+    if (activePreset === 'Custom') {
+      fieldPresets.Custom = pts.map((p) => [...p])
+      if (!fieldNames.includes('Custom')) fieldNames.push('Custom')
+      save('field', pts)
+      if (g) g.fieldPreset = setField('Custom')
+    } else {
+      if (g) g.fieldPreset = setField(activePreset)
+    }
+    radar()
+    controls()
+    finish()
+  }
+}
+function result() {
+  const r = g.res
+  const batTeam = team(s.side), bowlTeam = team(1 - s.side)
+  const batterName = batTeam.players[s.striker], bowlerName = bowlTeam.players[s.bowler]
+  const batterObj = s.batters[s.striker]
+  const before = batterObj.runs
+  const isTrial = !!(wt && !g.replay)
+  if (isTrial) {
+    wt.trialsLeft = Math.max(0, wt.trialsLeft - 1)
+    if (wt.step < wtGuides[wt.role].length - 1) wt.step = wtGuides[wt.role].length - 1
+  } else if (!g.replay) {
+    s.pitch.push({ x: g.delivery.x, z: g.delivery.bounce, wide: !!r.wide, wicket: !!r.out, runs: r.runs || 0 })
+    if (!practice || !r.out) record(s, r)
+    board()
+  }
+  const after = batterObj.runs
+  let milestoneLine = ''
+  let hitMilestone = 0
+  if (!g.replay && !isTrial && !r.out && !r.wide) {
+    for (const m of [100, 50]) {
+      if (before < m && after >= m) {
+        milestoneLine = milestone(batterName, m)
+        hitMilestone = m
+        break
+      }
+    }
+    if (milestoneLine) fx('milestone')
+  }
+  g.milestone = hitMilestone
+  // Player celebrations run in 3D on the field (huddles, bat raises, fist pumps) without screen confetti spam.
+  if ($('hawkeye-slot')) $('hawkeye-slot').innerHTML = ''
+  g.wear = s.wear || 0
+  g.replay = false
+  if (!r.extended) g.post = r.duration
+  updateMpBadge()
+  $('runners').innerHTML = ''
+  const c = describe({ res: r, shot: g.shot, ball: g.delivery, batter: batterName, bowler: bowlerName })
+  const line = milestoneLine ? milestoneLine + ' ' + c.line : c.line
+  const kind = hitMilestone ? 'hot' : r.out ? 'out' : r.runs >= 4 || r.noBall ? 'hot' : ''
+  const msBadge = isTrial
+    ? '<span class="milestone-badge">TRIAL BALL · NOT RECORDED</span><br>'
+    : hitMilestone
+      ? '<span class="milestone-badge">' + (hitMilestone >= 100 ? 'CENTURY · 100' : 'HALF-CENTURY · 50') + '</span><br>'
+      : ''
+  $('event').innerHTML =
+    '<div class="' + kind + '">' + msBadge + '<b class="display">' +
+    (hitMilestone ? (hitMilestone >= 100 ? 'CENTURY!' : 'FIFTY!') : c.headline) +
+    '</b><small class="talk">' +
+    line +
+    '</small><small class="meta">' +
+    (r.stroke ? r.stroke + ' &nbsp; · &nbsp; ' : '') +
+    r.feedback +
+    (r.exitSpeed && !r.miss ? ' &nbsp; · &nbsp; ' + r.exitSpeed + ' km/h' : '') +
+    (r.distance && r.runs >= 4 ? ' &nbsp; · &nbsp; ' + r.distance + ' m' : '') +
+    ' &nbsp; · &nbsp; ' +
+    g.delivery.label +
+    (g.delivery.lengthLabel ? ' (' + g.delivery.lengthLabel + ')' : '') +
+    ' &nbsp; · &nbsp; ' +
+    g.delivery.speed +
+    ' km/h</small></div>'
+  const ticker = $('commentary')?.parentElement
+  if (ticker) ticker.className = 'ticker' + (kind ? ' ' + kind : '')
+  const cText = $('commentary')
+  if (cText) cText.textContent = line
+  const mood = milestoneLine
+    ? 'milestone'
+    : r.out
+      ? 'wicket'
+      : r.runs >= 6
+        ? 'six'
+        : r.runs >= 4
+          ? 'boundary'
+          : r.noBall
+            ? 'wicket'
+            : 'calm'
+  say(line, { mood, force: !!(r.out || r.runs >= 4 || r.noBall || milestoneLine) })
+  if (r.out || hitMilestone || r.runs >= 4) popup('')
+  changePhase('result')
+}
+function card() {
+  return match
+    .map((a) => {
+      const batTeam = team(a.side),
+        bowlTeam = team(1 - a.side)
+      const rr = ((6 * a.score) / Math.max(1, a.balls)).toFixed(2)
+      const batRows = a.batters
+        .map((b, i) => {
+          if (!b.balls && a.striker !== i && a.partner !== i) return ''
+          const sr = b.balls ? ((b.runs / b.balls) * 100).toFixed(0) : '-'
+          return (
+            '<tr><td>' +
+            batTeam.players[i] +
+            '<small>' +
+            (b.out || 'not out') +
+            '</small></td><td class="hi">' +
+            b.runs +
+            '</td><td>' +
+            b.balls +
+            '</td><td>' +
+            (b.fours || 0) +
+            '</td><td>' +
+            (b.sixes || 0) +
+            '</td><td>' +
+            sr +
+            '</td></tr>'
+          )
+        })
+        .join('')
+      const bowlRows = (a.bowling || [])
+        .map((bw, i) => {
+          if (!bw.balls && !bw.runs) return ''
+          const econ = bw.balls ? ((bw.runs * 6) / bw.balls).toFixed(1) : '-'
+          return (
+            '<tr><td>' +
+            bowlTeam.players[i] +
+            '</td><td>' +
+            overText(bw.balls) +
+            '</td><td>' +
+            bw.maidens +
+            '</td><td>' +
+            bw.runs +
+            '</td><td class="hi">' +
+            bw.wickets +
+            '</td><td>' +
+            econ +
+            '</td></tr>'
+          )
+        })
+        .join('')
+      const extrasChip = a.extras
+        ? '<span class="sc-chip hi">Extras <b>' +
+          a.extras +
+          '</b> (Wd ' +
+          (a.wides || 0) +
+          ', Nb ' +
+          (a.noBalls || 0) +
+          (a.byes ? ', B ' + a.byes : '') +
+          ')</span>'
+        : ''
+      const fowChip = (a.fow || []).length
+        ? '<span class="sc-chip">FOW: <b>' +
+          a.fow.map((f) => f.wickets + '-' + f.score + ' (' + batTeam.players[f.batter] + ', ' + f.over + ')').join(', ') +
+          '</b></span>'
+        : ''
+      const meta = extrasChip || fowChip ? '<div class="sc-meta-row">' + extrasChip + fowChip + '</div>' : ''
+      const worm = a.balls > 0 ? wormChart(match, team) : ''
+      return (
+        '<div class="sc-innings">' +
+        '<div class="sc-head">' +
+        '<div class="sc-team">' + batTeam.flag + '<span>' + batTeam.name + '</span></div>' +
+        '<div class="sc-score-wrap">' +
+        '<strong class="sc-score">' + a.score + '/' + a.wickets + '</strong>' +
+        '<span class="sc-pill">' + overText(a.balls) + ' OV</span>' +
+        '<span class="sc-pill accent">RR ' + rr + '</span>' +
+        '</div></div>' +
+        '<div class="sc-body">' +
+        '<table class="sc-table"><thead><tr><th>Batter</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th></tr></thead><tbody>' +
+        batRows +
+        '</tbody></table>' +
+        meta +
+        (bowlRows
+          ? '<table class="sc-table"><thead><tr><th>Bowler</th><th>O</th><th>M</th><th>R</th><th>W</th><th>Econ</th></tr></thead><tbody>' +
+            bowlRows +
+            '</tbody></table>'
+          : '') +
+        '<div class="charts">' +
+        wagonWheel(a, -1) +
+        pitchMap(a) +
+        manhattanChart(a) +
+        worm +
+        '</div></div></div>'
+      )
+    })
+    .join('')
+}
+function next(fromNet = false) {
+  if (wt) {
+    if (wt.trialsLeft <= 0) {
+      finishWalkthrough(false)
+      return
+    }
+    const autoBowl = g && g.batting && g.phase === 'result' && mpMode !== 'online'
+    ready()
+    if (autoBowl) play()
+    return
+  }
+  if (!done(s, limit, target)) {
+    if (mpMode === 'online' && !fromNet) net.send({ type: 'next_ball' })
+    const autoBowl = g && g.batting && g.phase === 'result' && mpMode !== 'online'
+    ready()
+    if (autoBowl) play()
+    return
+  }
+  if (test) return nextTest()
+  if (!target) {
+    const handover = mpMode === 'local'
+      ? '<p class="potm"><b>Pass &amp; Play:</b> Hand the keyboard/controls to <b>' + team(1 - s.side).name + ' (Player 2)</b>!</p>'
+      : ''
+    say(
+      announceBreak({
+        battingTeam: team(s.side).name,
+        score: s.score,
+        wickets: s.wickets,
+        chasingTeam: team(1 - s.side).name,
+        target: s.score + 1,
+        balls: limit,
+      }),
+      { mood: 'result', force: true },
+    )
+    modal(
+      'Innings break',
+      '<p>' +
+        team(1 - s.side).name +
+        ' need ' +
+        (s.score + 1) +
+        ' runs from ' +
+        limit +
+        ' balls to win.</p>' +
+        handover +
+        card() +
+        '<button id="continue" class="primary">Start ' +
+        (s.side === 0 ? 'bowling' : 'batting') +
+        ' →</button>',
+      null,
+    )
+    $('continue').onclick = () => startInnings(1 - s.side)
+  } else {
+    const tie = target - 1 === s.score,
+      winner = s.score >= target ? s.side : 1 - s.side
+    const won = winner === 0 && !tie
+    if (!match.saved) {
+      match.saved = true
+      const own = match.find((a) => a.side === 0),
+        opp = match.find((a) => a.side === 1)
+      stats.played++
+      stats.wins += Number(won)
+      stats.runs += own.score - own.extras
+      stats.best = Math.max(stats.best, own.score)
+      stats.wickets += opp.wickets
+      stats.fours += own.history.filter((x) => x === 4).length
+      stats.sixes += own.history.filter((x) => x === 6).length
+      save('stats', stats)
+    }
+    if (won) {
+      fx('win')
+      fireConfetti(['#ffd166', '#bfff3d', '#5fd6ff', '#ffffff', '#ff5d6e'], 140)
+    }
+    const margin = s.score >= target ? 10 - s.wickets : target - s.score - 1
+    const hero = match
+      .map((a) => {
+        let idx = 0
+        a.batters.forEach((b, i) => {
+          if (b.balls && (b.runs > a.batters[idx].runs || (b.runs === a.batters[idx].runs && b.balls < a.batters[idx].balls))) idx = i
+        })
+        return { side: a.side, name: team(a.side).players[idx], runs: a.batters[idx].runs, balls: a.batters[idx].balls }
+      })
+      .filter((h) => h.side === winner && h.balls)
+      .sort((x, y) => y.runs - x.runs || x.balls - y.balls)[0]
+    const matchLine = tie
+      ? 'The scores are level.'
+      : team(winner).name +
+        ' won by ' +
+        margin +
+        (s.score >= target ? ' wicket' : ' run') +
+        (margin === 1 ? '' : 's') +
+        '.'
+    let title = tie ? 'Match tied' : won ? 'Victory' : 'Defeat'
+    let extra = ''
+    let nextLabel = 'Rematch'
+    let nextAction = begin
+    const progressed = won || (tie && !!tour)
+    if (tour) {
+      if (tour.stage === 'semi') {
+        if (progressed) {
+          const a = teams[tour.others[0]],
+            b = teams[tour.others[1]]
+          const other = simulateMatch(a, b, limit, level)
+          const rivalId = other.winner === a ? tour.others[0] : tour.others[1]
+          tour.stage = 'final'
+          tour.rival = rivalId
+          side = [side[0], rivalId]
+          teamsUI()
+          title = 'Semi-final won'
+          extra = '<p class="potm">Into the final against <b>' + teams[rivalId].name + '</b>.</p>'
+          nextLabel = 'Play final'
+          nextAction = begin
+        } else {
+          tour = null
+          title = 'Knocked out'
+          extra = '<p class="potm">Out of the cup at the semi-final stage.</p>'
+          nextLabel = 'Try again'
+        }
+      } else if (tour.stage === 'final') {
+        if (progressed) {
+          title = 'Cup winners'
+          extra = '<p class="potm">' + team(0).name + ' lift the knockout cup!</p>'
+        } else {
+          title = 'Final defeat'
+          extra = '<p class="potm">' + teams[side[1]].name + ' take the trophy.</p>'
+        }
+        tour = null
+        nextLabel = 'New cup'
+        nextAction = () => {
+          newCup()
+          begin()
+        }
+      }
+    }
+    if (!tour && series) {
+      const sr = seriesResult(tie ? -1 : winner, tie)
+      if (sr.title) title = sr.title
+      extra = sr.extra + extra
+      nextLabel = sr.label
+      nextAction = sr.action
+    }
+    modal(
+      title,
+      '<p>' + matchLine + '</p>' +
+        (tie && tour ? '<p class="potm">A tie sends ' + teams[side[0]].name + ' through.</p>' : '') +
+        extra +
+        (hero
+          ? '<p class="potm">Player of the match &nbsp;<b>' + hero.name + '</b> &nbsp;' + hero.runs + ' (' + hero.balls + ')</p>'
+          : '') +
+        card() +
+        '<button id="continue" class="primary">' + nextLabel + '</button><button id="quit" class="secondary">Main menu</button>',
+      null,
+    )
+    say(announceResult({ line: matchLine, potm: hero }), { mood: 'result', force: true })
+    $('continue').onclick = nextAction
+    $('quit').onclick = menu
+  }
+}
+function nextTest() {
+  const order = [testFirst, 1 - testFirst, testFirst, 1 - testFirst]
+  if (match.length < 4) {
+    const nextSide = order[match.length]
+    const line =
+      '<p>' +
+      team(s.side).name + ' ' + s.score + '/' + s.wickets + ' &nbsp;·&nbsp; ' +
+      team(0).name + ' ' + testTotal(0) + ' &nbsp;–&nbsp; ' + team(1).name + ' ' + testTotal(1) +
+      '</p>'
+    if (match.length === 3) {
+      const need = testTotal(1 - nextSide) - testTotal(nextSide) + 1
+      if (need <= 0) {
+        const winner = 1 - nextSide
+        const lead = testTotal(winner) - testTotal(nextSide)
+        finishTest(winner, team(winner).name + ' won by an innings' + (lead ? ' and ' + lead + ' runs' : '') + '.')
+        return
+      }
+      modal(
+        'Innings break',
+        line + '<p>' + team(nextSide).name + ' need ' + need + ' runs to win.</p>' + card() +
+          '<button id="continue" class="primary">Start ' + team(nextSide).name + ' innings →</button>',
+        null,
+      )
+    } else {
+      modal(
+        'Innings break',
+        line + card() + '<button id="continue" class="primary">Start ' + team(nextSide).name + ' innings →</button>',
+        null,
+      )
+    }
+    $('continue').onclick = () => startInnings(nextSide)
+    return
+  }
+  const t0 = testTotal(0), t1 = testTotal(1)
+  if (t0 === t1) {
+    finishTest(-1, 'The match is drawn — the scores are level after four innings.')
+    return
+  }
+  const winner = t0 > t1 ? 0 : 1
+  const diff = Math.abs(t0 - t1)
+  const margin = winner === s.side ? 'by ' + (10 - s.wickets) + ' wicket' + (s.wickets === 9 ? '' : 's') : 'by ' + diff + ' run' + (diff === 1 ? '' : 's')
+  finishTest(winner, team(winner).name + ' won ' + margin + '.')
+}
+function seriesCard() {
+  const bat = Object.values(series.runs || {})
+    .filter((x) => x.balls)
+    .sort((a, b) => b.runs - a.runs || a.balls - b.balls)
+    .slice(0, 5)
+  const bowl = Object.values(series.bowl || {})
+    .filter((x) => x.balls)
+    .sort((a, b) => b.wickets - a.wickets || a.runs - b.runs)
+    .slice(0, 5)
+  const row = (name, side, value, sub) =>
+    '<div class="row"><span>' + name + ' <small>' + team(side).code + '</small></span><strong>' + value + ' <small>' + sub + '</small></strong></div>'
+  const overs = (b) => Math.floor(b / 6) + '.' + (b % 6)
+  return (
+    '<div class="seriescard">' +
+    '<div class="seriescol"><h4>Series runs</h4>' +
+    (bat.length
+      ? bat.map((x) => row(x.name, x.side, x.runs, x.balls + ' balls')).join('')
+      : '<p class="sub">No runs scored.</p>') +
+    '</div>' +
+    '<div class="seriescol"><h4>Series wickets</h4>' +
+    (bowl.length
+      ? bowl.map((x) => row(x.name, x.side, x.wickets + ' wkt', x.runs + ' runs · ' + overs(x.balls) + ' ov')).join('')
+      : '<p class="sub">No wickets taken.</p>') +
+    '</div></div>'
+  )
+}
+function seriesResult(winner, tie) {
+  if (!series) return null
+  if (!tie) series.wins[winner]++
+  // Roll this match's batting and bowling figures into the series totals.
+  series.runs = series.runs || {}
+  series.bowl = series.bowl || {}
+  for (const a of match) {
+    const batters = team(a.side).players
+    const bowlers = team(1 - a.side).players
+    a.batters.forEach((b, i) => {
+      if (!b.balls) return
+      const key = a.side + ':' + batters[i]
+      const t = series.runs[key] || (series.runs[key] = { name: batters[i], side: a.side, runs: 0, balls: 0 })
+      t.runs += b.runs
+      t.balls += b.balls
+    })
+    ;(a.bowling || []).forEach((b, i) => {
+      if (!b.balls) return
+      const key = (1 - a.side) + ':' + bowlers[i]
+      const t = series.bowl[key] || (series.bowl[key] = { name: bowlers[i], side: 1 - a.side, wickets: 0, runs: 0, balls: 0 })
+      t.wickets += b.wickets || 0
+      t.runs += b.runs || 0
+      t.balls += b.balls || 0
+    })
+  }
+  const wins0 = series.wins[0], wins1 = series.wins[1]
+  const score = '<p class="potm">Series: <b>' + team(0).name + ' ' + wins0 + '</b> – <b>' + wins1 + ' ' + team(1).name + '</b></p>'
+  const decided = wins0 >= 2 || wins1 >= 2 || series.game >= 3
+  if (!decided) {
+    const next = series.game + 1
+    return {
+      extra: score,
+      label: 'Play game ' + next,
+      action: () => {
+        series.game = next
+        begin()
+      },
+    }
+  }
+  const bat = Object.values(series.runs).sort((x, y) => y.runs - x.runs || x.balls - y.balls)[0]
+  const bwl = Object.values(series.bowl).sort((x, y) => y.wickets - x.wickets || x.runs - y.runs)[0]
+  const honours =
+    (bat && bat.runs ? '<p class="potm">Player of the series: <b>' + bat.name + '</b> · ' + bat.runs + ' runs</p>' : '') +
+    (bwl && bwl.wickets ? '<p class="potm">Leading wicket-taker: <b>' + bwl.name + '</b> · ' + bwl.wickets + ' wkt' + (bwl.wickets === 1 ? '' : 's') + '</p>' : '') +
+    seriesCard()
+  const st = wins0 === wins1 ? -1 : wins0 > wins1 ? 0 : 1
+  series = null
+  return {
+    title: st === -1 ? 'Series drawn' : st === 0 ? 'Series won' : 'Series lost',
+    extra: score + honours,
+    label: 'New series',
+    action: () => {
+      series = { wins: [0, 0], game: 1, runs: {}, bowl: {} }
+      begin()
+    },
+  }
+}
+function finishTest(winner, line, extra = '') {
+  if (!match.saved) {
+    match.saved = true
+    const own = match.filter((a) => a.side === 0)
+    const opp = match.filter((a) => a.side === 1)
+    stats.played++
+    stats.wins += Number(winner === 0)
+    stats.runs += own.reduce((n, a) => n + a.score - a.extras, 0)
+    stats.best = Math.max(stats.best, own.reduce((n, a) => n + a.score, 0))
+    stats.wickets += opp.reduce((n, a) => n + a.wickets, 0)
+    stats.fours += own.reduce((n, a) => n + a.history.filter((x) => x === 4).length, 0)
+    stats.sixes += own.reduce((n, a) => n + a.history.filter((x) => x === 6).length, 0)
+    save('stats', stats)
+  }
+  if (winner === 0) {
+    fx('win')
+    fireConfetti(['#ffd166', '#bfff3d', '#5fd6ff', '#ffffff', '#ff5d6e'], 140)
+  }
+  let title = winner === -1 ? 'Match drawn' : winner === 0 ? 'Victory' : 'Defeat'
+  let nextLabel = 'Rematch'
+  let nextAction = begin
+  if (series) {
+    const sr = seriesResult(winner, winner === -1)
+    if (sr.title) title = sr.title
+    extra = sr.extra + extra
+    nextLabel = sr.label
+    nextAction = sr.action
+  }
+  say(line, { mood: 'result', force: true })
+  modal(
+    title,
+    '<p>' + line + '</p>' + extra + card() +
+      '<button id="continue" class="primary">' + nextLabel + '</button><button id="quit" class="secondary">Main menu</button>',
+    null,
+  )
+  $('continue').onclick = nextAction
+  $('quit').onclick = menu
+}
+function pause() {
+  if (!g) return
+  paused = true
+  held.clear()
+  ambience(0)
+  if (wt) renderWalkthrough()
+  const resume = () => {
+    close()
+    paused = false
+    if (wt) renderWalkthrough()
+    ambience(0.042)
+  }
+  modal(
+    'Paused',
+    card() +
+      '<button id="resume" class="primary">Resume</button><button id="guide" class="secondary">How to play</button><button id="camera" class="secondary">Camera settings (' +
+      getCamPreset(g.batting, g.camera).name +
+      ')</button><button id="audio" class="secondary">Sound · ' +
+      (muted() ? 'Off' : 'On') +
+      '</button><button id="voiceBtn" class="secondary">Commentary · ' +
+      (voiceEnabled() ? 'On' : 'Off') +
+      '</button><button id="fieldset" class="secondary">Field settings</button><button id="saveExit" class="secondary">Save &amp; exit</button><button id="quit" class="secondary">Quit match</button>',
+    resume,
+  )
+  $('resume').onclick = resume
+  $('fieldset').onclick = () => openFieldEditor(pause)
+  $('guide').onclick = () => help(pause)
+  $('audio').onclick = () => {
+    sound()
+    pause()
+  }
+  $('voiceBtn').onclick = () => {
+    commentaryToggle()
+    pause()
+  }
+  $('camera').onclick = () => openCameraSettings(pause)
+  $('saveExit').onclick = () => {
+    saveMatch()
+    modal(
+      'Match saved',
+      '<p>Your match is saved in this browser. Resume it from the main menu.</p><button id="savedOk" class="primary">Main menu</button>',
+      null,
+    )
+    $('savedOk').onclick = menu
+  }
+  $('quit').onclick = () => {
+    modal(
+      'Quit match?',
+      '<p>The current match will be lost.</p><button id="exit" class="primary">Quit to menu</button><button class="secondary" id="back">Keep playing</button>',
+      pause,
+    )
+    $('exit').onclick = menu
+    $('back').onclick = resume
+  }
+}
+function camera() {
+  if (!g) return
+  const key = g.batting ? 'batCam' : 'bowlCam'
+  const list = g.batting ? batCameras : bowlCameras
+  camPrefs[key] = ((camPrefs[key] || 0) + 1) % list.length
+  save('camPrefs', camPrefs)
+  syncCam()
+  radar()
+  const p = getCamPreset(g.batting, g.camera)
+  popup((g.batting ? 'BAT CAM · ' : 'BOWL CAM · ') + p.name.toUpperCase(), 'small')
+}
+function openCameraSettings(reopen = null) {
+  if (!g) return
+  popup('')
+  paused = true
+  held.clear()
+  ambience(0)
+  const finish = () => {
+    close()
+    paused = false
+    if (reopen) reopen()
+    else if (g) ambience(0.042)
+  }
+  const render = () => {
+    const batGrid = batCameras
+      .map(
+        (c, i) =>
+          '<button class="cam-card ' +
+          (camPrefs.batCam === i ? 'chosen' : '') +
+          '" data-batcam="' +
+          i +
+          '"><strong>' +
+          c.name +
+          '</strong><small>' +
+          c.desc +
+          '</small></button>',
+      )
+      .join('')
+    const bowlGrid = bowlCameras
+      .map(
+        (c, i) =>
+          '<button class="cam-card ' +
+          (camPrefs.bowlCam === i ? 'chosen' : '') +
+          '" data-bowlcam="' +
+          i +
+          '"><strong>' +
+          c.name +
+          '</strong><small>' +
+          c.desc +
+          '</small></button>',
+      )
+      .join('')
+    modal(
+      'Camera settings',
+      '<p>Choose separate cameras for batting and bowling, or press <b>C</b> mid-match to cycle the active role. Press <b>Shift + C</b> to open this menu.</p>' +
+        '<h3>Batting camera</h3><div class="cam-grid">' +
+        batGrid +
+        '</div>' +
+        '<h3>Bowling camera</h3><div class="cam-grid">' +
+        bowlGrid +
+        '</div>' +
+        '<div class="cam-sliders">' +
+        '<label class="cam-slider"><span>Height offset</span><strong id="camHVal">' +
+        (camPrefs.height >= 0 ? '+' : '') +
+        Number(camPrefs.height).toFixed(1) +
+        ' m</strong><input id="camH" type="range" min="-1.5" max="3.5" step="0.1" value="' +
+        camPrefs.height +
+        '"></label>' +
+        '<label class="cam-slider"><span>Zoom / FOV offset</span><strong id="camZVal">' +
+        (camPrefs.zoom >= 0 ? '+' : '') +
+        Math.round(camPrefs.zoom) +
+        '°</strong><input id="camZ" type="range" min="-10" max="12" step="1" value="' +
+        camPrefs.zoom +
+        '"></label>' +
+        '</div>' +
+        '<label class="cam-toggle"><span>Follow ball after bat contact</span><input id="camFollow" type="checkbox" ' +
+        (camPrefs.follow ? 'checked' : '') +
+        '></label>' +
+        '<div class="fieldbar"><button id="camDone" class="primary">Apply &amp; resume</button><button id="camReset" class="secondary">Reset defaults</button></div>',
+      finish,
+    )
+    const apply = () => {
+      save('camPrefs', camPrefs)
+      syncCam()
+      radar()
+    }
+    $('panel').querySelectorAll('[data-batcam]').forEach((b) => {
+      b.onclick = () => {
+        camPrefs.batCam = +b.dataset.batcam
+        apply()
+        render()
+      }
+    })
+    $('panel').querySelectorAll('[data-bowlcam]').forEach((b) => {
+      b.onclick = () => {
+        camPrefs.bowlCam = +b.dataset.bowlcam
+        apply()
+        render()
+      }
+    })
+    $('camH').oninput = (e) => {
+      camPrefs.height = +e.target.value
+      $('camHVal').textContent = (camPrefs.height >= 0 ? '+' : '') + camPrefs.height.toFixed(1) + ' m'
+      apply()
+    }
+    $('camZ').oninput = (e) => {
+      camPrefs.zoom = +e.target.value
+      $('camZVal').textContent = (camPrefs.zoom >= 0 ? '+' : '') + Math.round(camPrefs.zoom) + '°'
+      apply()
+    }
+    $('camFollow').onchange = (e) => {
+      camPrefs.follow = e.target.checked
+      apply()
+    }
+    $('camReset').onclick = () => {
+      camPrefs = defaultCamPrefs()
+      apply()
+      render()
+    }
+    $('camDone').onclick = finish
+  }
+  render()
+}
+$('camBtn').onclick = () => openCameraSettings()
+$('pause').onclick = pause
+function aim(delta) {
+  if (g.batting && !g.shot && !g.replay && ['ready', 'run', 'flight'].includes(g.phase)) {
+    g.angle = delta ? clamp(g.angle + delta, -2.54, 2.54) : 0
+    radar()
+  } else if (!g.batting && g.phase === 'ready') g.line = clamp(g.line - delta, -0.58, 0.58)
+}
+function hideCatchQte() {
+  const el = $('catch-qte')
+  if (el) {
+    el.hidden = true
+    el.classList.remove('sweet')
+  }
+}
+function dropCatch(r) {
+  if (!r || r.dropped || r.out !== 'Caught') return
+  r.out = ''
+  r.dropped = true
+  r.runs = (r.distance || 0) > 34 ? 2 : 1
+  r.duration = Math.max(r.duration, r.pickup + 1.15)
+  g.catchQte = 'dropped'
+  hideCatchQte()
+  fx('pad')
+  popup('DROPPED! +' + r.runs, 'bad')
+  say('Dropped! A costly miss and the batters scamper through for ' + r.runs + (r.runs === 1 ? ' run!' : ' runs!'), { mood: 'wicket', force: true })
+}
+function attemptCatch() {
+  if (!g || g.batting || g.phase !== 'hit' || g.replay) return false
+  const r = g.res
+  if (!r || r.out !== 'Caught' || g.catchQte === 'caught' || g.catchQte === 'dropped') return false
+  const start = Math.max(0.05, r.pickup - 1.15)
+  const prog = clamp((g.post - start) / Math.max(0.25, r.pickup - start), 0, 1.2)
+  if (prog >= 0.56 && prog <= 1.05) {
+    g.catchQte = 'caught'
+    hideCatchQte()
+    fx('caught')
+    popup('PERFECT CATCH!', 'good')
+    return true
+  }
+  dropCatch(r)
+  return true
+}
+$('catch-qte').addEventListener('pointerdown', (e) => {
+  e.preventDefault()
+  e.stopPropagation()
+  attemptCatch()
+})
+function action(k) {
+  if (!g || paused) return
+  if (g.replay) {
+    if (k === 'skip' || k === 'play') result()
+    return
+  }
+  if (g.phase === 'hit' && !g.batting && g.res?.out === 'Caught' && g.catchQte === 'open') {
+    if (k === 'release' || k === 'play' || k === 'ground') {
+      attemptCatch()
+      return
+    }
+  }
+  if (g.phase === 'hit' && g.batting && g.runner && g.post < g.res.duration) {
+    if (k === 'go' || k === 'cancel') {
+      callRun(g.runner, k === 'cancel')
+      if (mpMode === 'online') net.send({ type: 'run_call', cancel: k === 'cancel' })
+    }
+    return
+  }
+  if (k === 'left' || k === 'right' || k === 'aim') aim(k === 'left' ? -0.29 : k === 'right' ? 0.29 : 0)
+  if (g.phase === 'ready') {
+    if (k === 'foot' && g.batting) {
+      g.foot = g.foot === 'auto' ? 'front' : g.foot === 'front' ? 'back' : 'auto'
+      popup((g.foot === 'auto' ? 'AUTO' : g.foot.toUpperCase()) + ' FOOT', 'small')
+      controls()
+    }
+    if (k === 'shuffleL' && g.batting) {
+      g.creaseX = clamp((g.creaseX || 0) - 0.16, -0.55, 0.55)
+      radar()
+    }
+    if (k === 'shuffleR' && g.batting) {
+      g.creaseX = clamp((g.creaseX || 0) + 0.16, -0.55, 0.55)
+      radar()
+    }
+    if (k === 'around' && !g.batting) {
+      g.around = !g.around
+      popup(g.around ? 'AROUND THE WICKET' : 'OVER THE WICKET', 'small')
+      radar()
+      controls()
+    }
+    if(k==='chooseBowler'&&!g.batting)chooseBowler()
+    if (k === 'field' && !g.batting) cycleField()
+    if (k === 'fieldedit' && !g.batting) openFieldEditor()
+    if (k === 'play') play()
+    if (k.startsWith('mode') && !g.batting) {
+      const m = clamp(+k[4], 0, g.names.length - 1)
+      g.mode = m
+      if (g.pace && m === 4) g.length = Math.max(g.length, 7.85)
+      if (g.pace && m === 5) g.length = Math.min(g.length, 1.9)
+      controls()
+    }
+  } else if (g.phase === 'result') {
+    if (k === 'replay') replay()
+    if (k === 'next' || k === 'play') next()
+  } else if (g.phase === 'run' || g.phase === 'flight') {
+    if (k === 'release' && !g.batting && g.phase === 'run') release()
+    if (k === 'advance') swing(0, true)
+    if (['ground', 'loft', 'block'].includes(k)) swing(['ground', 'loft', 'block'].indexOf(k))
+    if (['scoop', 'helicopter', 'reverse', 'uppercut'].includes(k)) swing(k === 'reverse' ? 0 : 1, false, k)
+  }
+}
+dock.addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('button')
+  if (b) {
+    e.preventDefault()
+    action(b.dataset.action)
+  }
+})
+dock.addEventListener('click', (e) => {
+  if (e.detail === 0) action(e.target.closest('button')?.dataset.action || '')
+})
+game.addEventListener('pointerdown', (e) => {
+  if (!g || paused || e.target.tagName !== 'CANVAS' || g.replay || g.phase === 'result') return
+  const p = scene.pick(e.clientX, e.clientY)
+  if (!p) return
+  if (g.batting && !g.shot) {
+    g.angle = clamp(Math.atan2(p.x, 8.84 - p.z), -2.54, 2.54)
+    radar()
+  }
+  if (!g.batting && g.phase === 'ready') {
+    g.line = clamp(p.x, -0.58, 0.58)
+    g.length = clamp(p.z, 1.2, 8.3)
+  }
+})
+window.addEventListener('keydown', (e) => {
+  const k = e.code
+  if (!overlay.hidden) {
+    if (k === 'Escape'||k==='KeyP'||k==='KeyW') onClose?.()
+    if ((k === 'Enter'||k==='KeyS') && !e.repeat && $('continue') && e.target.tagName !== 'BUTTON')
+      $('continue').click()
+    return
+  }
+  if (e.target.tagName === 'SELECT') return
+  if (!g) {
+    if ((k === 'Enter' || k === 'KeyS') && !e.repeat && e.target.tagName !== 'BUTTON') $('start').click()
+    return
+  }
+  if (['Space', 'Enter', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(k))
+    e.preventDefault()
+  if (e.repeat) return
+  held.add(k)
+  if (k === 'Escape' || k === 'KeyP') pause()
+  if (k === 'KeyC') {
+    if (e.shiftKey) openCameraSettings()
+    else camera()
+  }
+  if (k === 'KeyM') sound()
+  if (k === 'KeyN') commentaryToggle()
+  if (g.batting && ['ready', 'run', 'flight'].includes(g.phase) && !g.shot && k.startsWith('Arrow')) {
+    const x = Number(held.has('ArrowRight')) - Number(held.has('ArrowLeft'))
+    const z = Number(held.has('ArrowUp')) - Number(held.has('ArrowDown'))
+    g.angle = clamp(Math.atan2(x * camFacing(), z), -2.63, 2.63)
+    radar()
+  }
+  if (!g.batting && g.phase === 'ready' && ['KeyA', 'KeyD'].includes(k))
+    action(k === 'KeyA' ? 'mode1' : 'mode2')
+  const keys = {
+    KeyS:
+      g.phase === 'ready' || g.phase === 'result'
+        ? 'play'
+        : g.batting
+          ? e.shiftKey
+            ? 'loft'
+            : 'ground'
+          : 'release',
+    KeyD: g.phase === 'hit' ? 'go' : 'advance',
+    KeyA: 'cancel',
+    KeyW: 'block',
+    Enter: 'play',
+    Space: g.batting ? 'ground' : 'release',
+    KeyL: 'loft',
+    KeyB: 'block',
+    KeyR: 'replay',
+    KeyF:'chooseBowler',
+    KeyV:'field',
+    KeyG:'fieldedit',
+    KeyO:'around',
+    KeyQ:'foot',
+    KeyE:'scoop',
+    KeyT:'helicopter',
+    KeyY:'reverse',
+    KeyU:'uppercut',
+    Digit1: 'mode0',
+    Digit2: 'mode1',
+    Digit3: 'mode2',
+    Digit4: 'mode3',
+    Digit5: 'mode4',
+    Digit6: 'mode5',
+    Digit7: 'mode6',
+    Digit8: 'mode7',
+  }
+  if (g.batting && !g.shot && ['ready', 'run', 'flight'].includes(g.phase) && g.progress < 0.65 && (k === 'KeyZ' || k === 'KeyX')) {
+    g.creaseX = clamp((g.creaseX || 0) + (k === 'KeyX' ? 0.14 : -0.14), -0.55, 0.55)
+    radar()
+    return
+  }
+  if (!g.batting && g.phase === 'ready' && ['KeyS','KeyA','KeyD','ShiftLeft','ShiftRight','AltLeft','AltRight'].includes(k)) {
+    // Cricket 07 bowling keys: S stock delivery, A / D / Shift / Alt special deliveries.
+    g.mode = k === 'KeyS' ? 0 : k === 'KeyA' ? 1 : k === 'KeyD' ? 2 : 3
+    play()
+    return
+  }
+  if (keys[k]) action(keys[k])
+  if (!g.batting && g.phase === 'ready' && ['ArrowUp', 'ArrowDown'].includes(k))
+    g.length = clamp(g.length + (['ArrowUp', 'KeyW'].includes(k) ? 0.25 : -0.25), 1.2, 8.3)
+  if (!g.batting && ['ArrowLeft', 'ArrowRight'].includes(k))
+    aim((k === 'ArrowLeft' || k === 'KeyA' ? -1 : 1) * (g.batting ? 0.13 : 0.05))
+})
+window.addEventListener('keyup', (e) => held.delete(e.code))
+window.addEventListener('blur', () => {
+  held.clear()
+  if (g && overlay.hidden) pause()
+})
+function meter(value, msg) {
+  show('meter', true)
+  $('meter').style.setProperty('--pos', clamp(value) * 100 + '%')
+  $('meter').lastElementChild.textContent = msg
+}
+function tick(delta) {
+  const dt = delta * (g.replay ? 0.54 : 1)
+  g.time += dt
+  g.clock += dt
+  const h = (k) => Number(held.has(k))
+  if (g.batting && !g.shot && !g.replay) {
+    const canShuffle = g.phase === 'ready' || g.phase === 'run' || (g.phase === 'flight' && g.progress < 0.65)
+    if (canShuffle) {
+      const sh = h('KeyX') - h('KeyZ')
+      if (sh) {
+        g.creaseX = clamp((g.creaseX || 0) + sh * dt * 1.45, -0.55, 0.55)
+        radar()
+      }
+      const nextLoft = !!(held.has('ShiftLeft') || held.has('ShiftRight'))
+      const nextBlock = !!held.has('KeyW')
+      if (nextLoft !== g.loftPreview || nextBlock !== g.blockPreview) {
+        g.loftPreview = nextLoft
+        g.blockPreview = nextBlock
+        radar()
+      }
+    }
+  }
+  if (!g.batting && g.phase === 'ready') {
+    aim((h('ArrowRight') - h('ArrowLeft')) * dt * 0.68)
+    g.length = clamp(g.length + (h('ArrowUp') - h('ArrowDown')) * dt * 3.3, 1.2, 8.3)
+  }
+  if (g.phase === 'result') {
+    if (g.res?.extended && g.post < (g.res.endTime || g.res.duration)) {
+      g.post = Math.min(g.res.endTime || g.res.duration, g.post + dt)
+    }
+    if (!done(s, limit, target) && mpMode !== 'online') {
+      const secs = Math.max(1, Math.ceil(5 - g.clock))
+      const btn = dock.querySelector('[data-action=next]')
+      if (btn && secs !== g.lastNextSec) {
+        g.lastNextSec = secs
+        btn.innerHTML = '<kbd>Enter</kbd>' + (wt ? (wt.trialsLeft <= 0 ? 'Start match' : 'Next trial (' + secs + 's)') : 'Next ball (' + secs + 's)')
+      }
+      if (g.clock >= 5) {
+        if (wt) {
+          next()
+          return
+        }
+        ready()
+        if (g.batting) play()
+        return
+      }
+    }
+  }
+  if (g.phase === 'run') {
+    if (!g.batting && !g.replay && g.error === undefined) meter(g.clock / 2.54, 'Release')
+    if (g.clock >= 1.6) {
+      if (!g.batting && !g.replay) release()
+      show('meter', false)
+      changePhase('flight')
+    }
+  } else if (g.phase === 'flight') {
+    const d = g.delivery,
+      duration = d.flight * (g.batting ? [2.22, 1.72, 1.27][level] : 1.4)
+    g.progress = g.clock / duration
+    if (g.batting && !g.replay) meter(g.progress * 0.54645, 'Shot timing')
+    if (!g.bounced && d.pos(g.progress)[2] >= d.bounce) {
+      fx('bounce')
+      g.bounced = true
+    }
+    const shot = g.replay ? g.savedShot : g.cpu
+    if (shot && g.progress >= shot.t) g.shot = shot
+    if (g.progress >= (g.batting && !g.shot && !g.replay ? 1.092 : 1)) {
+      if (!g.batting && !g.replay) g.shot = g.cpu
+      if (!g.replay) {
+        g.savedShot = g.shot
+        g.res = resolve(d, g.shot, g.batting ? level : 1)
+        g.res.mirror = camFacing()
+        g.catchQte = ''
+        g.ovAlerted = false
+        g.settled = false
+        if (g.batting && (!g.res.miss || g.res.byes)) g.runner = newRun()
+        if (g.batting) {
+          const rs = g.res
+          if (rs.wide) popup('WIDE', 'bad')
+          else if (rs.byes) popup(rs.runs >= 4 ? 'FOUR BYES!' : 'PAST KEEPER — RUN!', 'ok')
+          else if (rs.miss) popup(rs.out ? 'BOWLED!' : 'BEATEN', 'bad')
+          else popup(rs.feedback.toUpperCase(), rs.feedback === 'Perfect' ? 'good' : rs.feedback === 'Good' ? 'ok' : 'bad')
+        }
+      }
+      g.shot = g.savedShot
+      show('meter', false)
+      changePhase('hit')
+      if (g.res.noBall) fx('noball')
+      else if (g.res.miss && g.res.out === 'Lbw') fx('pad')
+      else if (g.res.edged) fx('edge')
+      else if (!g.res.miss) fx('bat', (g.res.quality || 0.7) * 1.15)
+    }
+  } else if (g.phase === 'hit') {
+    const r = g.res
+    const old = g.post
+    const pace = g.batting ? 1 : r.duration > 3 ? 1.32 : 1.1
+    const maxT = r.extended ? (r.endTime || r.duration) : r.duration
+    g.post = Math.min(maxT, g.clock * pace)
+    if (r.diving && !g.dived && g.post >= r.pickup - 0.12) {
+      fx('dive')
+      g.dived = true
+    }
+    if (r.overthrow && !g.ovAlerted && g.post >= r.overthrowStart) {
+      g.ovAlerted = true
+      fx('wide')
+      popup(r.overthrowBoundary ? 'OVERTHROW · FOUR!' : 'OVERTHROW — RUN!', 'bad')
+      say(r.overthrowBoundary ? 'Overthrow! Racing to the boundary for four more!' : 'Wild throw! Overthrow allows extra runs!', { mood: 'boundary', force: true })
+    }
+    // Interactive Catch QTE when bowling: must click / press S in the green or it's dropped!
+    if (!g.batting && !g.replay && r.out === 'Caught' && g.catchQte !== 'caught' && g.catchQte !== 'dropped') {
+      const start = Math.max(0.05, r.pickup - 1.15)
+      if (g.post >= start && g.post < r.pickup + 0.08) {
+        g.catchQte = 'open'
+        const prog = clamp((g.post - start) / Math.max(0.25, r.pickup - start), 0, 1)
+        const el = $('catch-qte')
+        if (el) {
+          el.hidden = false
+          el.style.setProperty('--cq-scale', (1.85 - prog * 0.88).toFixed(3))
+          el.classList.toggle('sweet', prog >= 0.56)
+        }
+      } else if (g.post >= r.pickup + 0.08) {
+        dropCatch(r)
+      }
+    } else if (g.catchQte === 'open') {
+      hideCatchQte()
+    }
+    if (g.runner && !g.replay && old < r.duration) {
+      advance(g.runner, Math.min(g.post, r.duration), Math.min(g.post, r.duration) - old)
+      $('runners').innerHTML = inset(g.runner)
+    }
+    if (g.runner && !g.replay && !g.settled && g.post >= r.duration) {
+      g.settled = true
+      settle(g.runner, r, target ? target - s.score : Infinity)
+    }
+    if (!g.sounded && g.post >= r.duration * 0.9) {
+      if (r.wide) fx('wide')
+      else if (r.out)
+        fx(
+          r.out === 'Caught'
+            ? 'caught'
+            : r.out === 'Bowled' || r.out === 'Lbw'
+              ? 'bowled'
+              : r.out === 'Stumped'
+                ? 'stumped'
+                : 'runout',
+        )
+      else if (r.runs >= 6) fx('six')
+      else if (r.runs >= 4) fx('four')
+      g.sounded = true
+    }
+    if (g.clock >= r.duration / pace + 0.42) {
+      hideCatchQte()
+      result()
+    }
+  }
+}
+// Broadcast confetti burst canvas (respects prefers-reduced-motion)
+const confettiParts = []
+function fireConfetti(colors = ['#bfff3d', '#ffd166', '#ffffff'], count = 60) {
+  if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const cv = $('confetti')
+  if (!cv) return
+  if (cv.width !== innerWidth || cv.height !== innerHeight) {
+    cv.width = innerWidth
+    cv.height = innerHeight
+  }
+  for (let i = 0; i < count; i++) {
+    confettiParts.push({
+      x: innerWidth * (0.2 + Math.random() * 0.6),
+      y: innerHeight * (0.12 + Math.random() * 0.28),
+      vx: (Math.random() - 0.5) * 440,
+      vy: -140 - Math.random() * 280,
+      w: 6 + Math.random() * 6,
+      h: 4 + Math.random() * 5,
+      rot: Math.random() * Math.PI * 2,
+      vr: (Math.random() - 0.5) * 10,
+      color: colors[i % colors.length],
+      life: 1.5 + Math.random() * 1.3,
+    })
+  }
+}
+function drawConfetti(dt) {
+  const cv = $('confetti')
+  if (!cv || !confettiParts.length) {
+    if (cv && cv.width) {
+      const ctx = cv.getContext('2d')
+      if (ctx) ctx.clearRect(0, 0, cv.width, cv.height)
+    }
+    return
+  }
+  const ctx = cv.getContext('2d')
+  if (!ctx) return
+  ctx.clearRect(0, 0, cv.width, cv.height)
+  for (let i = confettiParts.length - 1; i >= 0; i--) {
+    const p = confettiParts[i]
+    p.life -= dt
+    if (p.life <= 0) {
+      confettiParts.splice(i, 1)
+      continue
+    }
+    p.vy += 520 * dt
+    p.x += p.vx * dt
+    p.y += p.vy * dt
+    p.rot += p.vr * dt
+    ctx.save()
+    ctx.translate(p.x, p.y)
+    ctx.rotate(p.rot)
+    ctx.globalAlpha = clamp(p.life / 0.8, 0, 1)
+    ctx.fillStyle = p.color
+    ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h)
+    ctx.restore()
+  }
+}
+
+function frame(now) {
+  pollPads()
+  const delta = Math.min(0.085, (now - last) / 1000)
+  last = now
+  if (g && !paused && overlay.hidden) {
+    tick(delta)
+    scene.draw(g)
+  }
+  drawConfetti(delta)
+  requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)

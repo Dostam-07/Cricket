@@ -1,0 +1,43 @@
+/* Unified design token layer for Powerplay Cricket 07 */
+:root {
+  /* Surfaces (deep floodlit stadium navy, never flat #000) */
+  --bg-canvas: #06101f;
+  --bg-surface-1: #0b192e;
+  --bg-surface-2: #12243f;
+  --bg-surface-3: #193152;
+  --bg-glass: rgba(9, 21, 39, 0.86);
+  --bg-glass-strong: rgba(7, 17, 32, 0.94);
+
+  /* Ink (off-white warm neutral with >= 4.5:1 contrast on dark surfaces) */
+  --ink-primary: #f3f6fb;
+  --ink-secondary: #c8d6ea;
+  --ink-muted: #9eb4d1;
+  --ink-on-accent: #081410;
+
+  /* Single primary accent + semantic roles */
+  --accent: #bfff3d;
+  --accent-hover: #d5ff78;
+  --accent-soft: rgba(191, 255, 61, 0.14);
+  --accent-border: rgba(191, 255, 61, 0.42);
+  --accent-gold: #ffd166;
+  --accent-cyan: #5fd6ff;
+  --danger: #ff5d6e;
+  --danger-soft: rgba(255, 93, 110, 0.18);
+  --warn: #ffbe55;
+  --warn-soft: rgba(255, 190, 85, 0.16);
+
+  /* Borders & elevation */
+  --hairline: rgba(214, 232, 255, 0.16);
+  --hairline-strong: rgba(214, 232, 255, 0.3);
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+  --shadow-card: 0 22px 64px rgba(2, 8, 20, 0.62);
+  --shadow-hud: 0 8px 28px rgba(2, 8, 20, 0.48);
+
+  /* Motion */
+  --ease-ui: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 150ms;
+  --dur-med: 240ms;
+}

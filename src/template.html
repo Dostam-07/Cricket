@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#071324"><title>Powerplay Cricket 07</title>
+<style>/*css*/</style></head>
+<body>
+<section id="home">
+<header>
+<div class="brand"><svg viewBox="0 0 68 44" aria-hidden="true"><g fill="currentColor"><path d="M10 8h30l-8 7H6zM4 19h25l-3 7H0zm4 11h18l3 6H5z"/><circle cx="47" cy="22" r="20"/></g><g fill="none" stroke="#081325" stroke-width="2.4"><path d="M32 37Q55 32 60 5M35 40Q59 34 64 8"/></g></svg><i>POWERPLAY 07</i></div>
+<nav><button class="active" id="playTab">Play</button><button id="mpTab">Multiplayer</button><button id="statsTab">My stats</button><button id="helpTab">How to play</button></nav>
+<div class="tools"><button class="icon" id="sound" title="Mute audio"></button><button id="full" class="icon" title="Toggle fullscreen"></button></div>
+</header>
+<main>
+<div class="eyebrow" id="homeEyebrow"><b></b> POWERPLAY &nbsp; / &nbsp; CRICKET 07 EDITION</div>
+<h1 id="homeTitle">QUICK MATCH</h1>
+<div id="teams"></div>
+<div class="settings" id="settingsMatch">
+<label>Overs<select id="overs" aria-label="Overs"><option value="1">1 over</option><option value="2" selected>2 overs</option><option value="5">5 overs</option><option value="10">10 overs</option><option value="20">T20 · 20 overs</option><option value="50">ODI · 50 overs</option><option value="test">Test match</option></select></label>
+<label>Difficulty<select id="difficulty" aria-label="Difficulty"><option>Rookie</option><option selected>Regular</option><option>Pro</option></select></label>
+<label>Series<select id="series" aria-label="Series"><option value="single">Single match</option><option value="cup">Knockout cup</option><option value="series3">Best of 3</option></select></label>
+</div>
+<div id="netsBar" hidden>
+  <div class="nets-row">
+    <div class="nets-field">
+      <span class="nets-label">Practice role</span>
+      <div class="nets-toggle" role="group" aria-label="Practice role">
+        <button type="button" id="netsRoleBat" class="chosen">Batting</button>
+        <button type="button" id="netsRoleBowl">Bowling</button>
+      </div>
+    </div>
+    <label class="nets-diff-wrap">Difficulty<select id="netsDiff" aria-label="Nets difficulty"><option>Rookie</option><option selected>Regular</option><option>Pro</option></select></label>
+  </div>
+  <div class="nets-meta">
+    <span>Unlimited overs</span>
+    <span class="dot" aria-hidden="true"></span>
+    <span>No toss</span>
+    <span class="dot" aria-hidden="true"></span>
+    <span>Wickets do not end session</span>
+  </div>
+</div>
+<button id="start" class="primary">Start match <span>→</span></button>
+<div id="savebar" hidden><button id="resumeSave" class="secondary">Resume saved match</button><button id="deleteSave" class="text">Delete save</button></div>
+</main>
+<footer id="venue"></footer>
+</section>
+<section id="game" hidden>
+<div id="monitor"></div><div id="board"></div><div id="actions"><button id="camBtn" class="icon" title="Camera settings (C cycle · Shift+C menu)"></button><button id="pause" class="icon" title="Pause (Esc)"></button></div>
+<canvas id="confetti" aria-hidden="true"></canvas>
+<div id="radar"></div><div id="event"></div><div id="popup"></div><div id="hawkeye-slot"></div>
+<div id="walkthrough" hidden></div>
+<button id="catch-qte" hidden type="button"><span class="cq-ring"></span><b>CATCH!</b><small>Click or press S in the green</small></button>
+<div id="ticker"><span>LIVE</span><p id="commentary"></p></div>
+<div id="dock"></div><div id="meter" hidden><div></div><b></b></div>
+</section>
+<section id="overlay" hidden><article id="panel"></article></section>
+<script>/*game*/</script>
+<!-- LICENSES -->
+</body></html>

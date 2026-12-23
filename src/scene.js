@@ -1,0 +1,1285 @@
+import * as T from 'three'
+import { runnerAt } from './running.js'
+import { Player } from './actors.js'
+import { field, clamp, strikerZ, venues, pitchTypes } from './cricket.js'
+import { getCamPreset } from './cameras.js'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+
+const v = (...a) => new T.Vector3(...a),
+  pi = Math.PI
+
+function texture(w, h, draw) {
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  draw(canvas.getContext('2d'), w, h)
+  const t = new T.CanvasTexture(canvas)
+  t.colorSpace = T.SRGBColorSpace
+  t.wrapS = t.wrapT = T.RepeatWrapping
+  t.anisotropy = 8
+  return t
+}
+
+function speckle(c, w, h, n, amt) {
+  for (let i = 0; i < n; i++) {
+    c.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,201,' + amt + ')' : 'rgba(25,19,10,' + amt + ')'
+    c.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 3, Math.random() * 6)
+  }
+}
+
+function stadium(scene) {
+  const mesh = (geo, mat, x = 0, y = 0, z = 0) => {
+    const m = new T.Mesh(geo, mat)
+    m.position.set(x, y, z)
+    scene.add(m)
+    return m
+  }
+  const flat = (color, map) => new T.MeshBasicMaterial({ color, map: map || null, side: T.DoubleSide })
+
+  // Richer mowed outfield grass with subtle checkerboard + 30-yard circle + infield sheen
+  const grass = texture(2048, 2048, (c, w, h) => {
+    c.fillStyle = '#5e8e30'
+    c.fillRect(0, 0, w, h)
+    for (let i = 0; i < 24; i++) {
+      c.fillStyle = i % 2 ? '#4d7a25' : '#659836'
+      c.fillRect(0, (i * h) / 24, w, h / 24)
+      c.fillStyle = i % 2 ? '#b4dc631e' : '#213f0f18'
+      c.fillRect((i * w) / 24, 0, w / 24, h)
+    }
+    // Concentric subtle broadcast ring sheen
+    for (let r = 900; r > 180; r -= 110) {
+      c.strokeStyle = r % 220 === 0 ? 'rgba(255,255,220,0.035)' : 'rgba(10,30,5,0.035)'
+      c.lineWidth = 48
+      c.beginPath()
+      c.arc(1024, 1024, r, 0, 2 * pi)
+      c.stroke()
+    }
+    speckle(c, w, h, 460000, 0.12)
+    // 30-yard Powerplay circle
+    c.strokeStyle = '#ffffffd4'
+    c.lineWidth = 2.4
+    c.setLineDash([12, 10])
+    c.beginPath()
+    c.roundRect(668, 531, 712, 986, 356)
+    c.stroke()
+    c.setLineDash([])
+    // Square area
+    c.translate(1024, 1024)
+    c.fillStyle = '#9aa16344'
+    c.fillRect(-86, -167, 172, 334)
+    for (let i = -1; i <= 1; i += 2) {
+      c.fillStyle = '#b4b17b48'
+      c.fillRect(43 * i - 18, -166, 36, 332)
+      c.strokeStyle = '#75853b'
+      c.lineWidth = 2
+      c.strokeRect(43 * i - 18, -166, 36, 332)
+    }
+    c.translate(-86, -167)
+    speckle(c, 172, 334, 19000, 0.05)
+    c.translate(86, 167)
+    c.fillStyle = '#ffffff0d'
+    c.beginPath()
+    c.arc(0, 0, 911, 0, 2 * pi)
+    c.fill()
+  })
+
+  // High-frequency turf micro-detail for telephoto zoom sharpness
+  const grain = texture(384, 384, (c, w, h) => {
+    c.fillStyle = '#eeeeda'
+    c.fillRect(0, 0, w, h)
+    speckle(c, w, h, 75000, 0.14)
+  })
+  grain.repeat.set(38, 38)
+  const baseMat = new T.MeshStandardMaterial({ map: grass, roughness: 0.92, metalness: 0.02 })
+  const base = mesh(new T.PlaneGeometry(156, 156), baseMat)
+  base.rotation.x = -pi / 2
+  base.receiveShadow = true
+  base.material.onBeforeCompile = (shader) => {
+    shader.uniforms.grain = { value: grain }
+    shader.fragmentShader =
+      'uniform sampler2D grain;\n' +
+      shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        '#include <map_fragment>\ndiffuseColor.rgb *= 0.62 + 0.56 * texture2D(grain,vMapUv*38.0).rgb;',
+      )
+  }
+
+  // Detailed cricket pitch with popping creases, return creases, footmarks & wear patches
+  const pitch = texture(512, 2048, (c, w, h) => {
+    c.fillStyle = '#d4bc96'
+    c.fillRect(0, 0, w, h)
+    for (let i = 0; i < 6000; i++) {
+      c.fillStyle = Math.random() > 0.5 ? '#94633814' : '#fae2b816'
+      c.fillRect(Math.random() * w, Math.random() * h, Math.random() * 11, Math.random() * 170)
+    }
+    // Subtle cracks down the center
+    c.strokeStyle = 'rgba(72,48,22,0.12)'
+    for (let i = 0; i < 90; i++) {
+      const cx = 80 + Math.random() * 352, cy = 200 + Math.random() * 1640
+      c.lineWidth = 0.8 + Math.random() * 1.4
+      c.beginPath()
+      c.moveTo(cx, cy)
+      c.lineTo(cx + (Math.random() - 0.5) * 28, cy + Math.random() * 55)
+      c.stroke()
+    }
+    // Footmarks at both creases
+    for (let y of [196, h - 196]) {
+      for (let i = 0; i < 420; i++) {
+        c.fillStyle = '#5c381414'
+        c.beginPath()
+        c.ellipse(
+          256 + Math.random() * 170 - 85,
+          y + Math.random() * 180 - 90,
+          Math.random() * 11,
+          Math.random() * 24,
+          Math.random(),
+          0,
+          2 * pi,
+        )
+        c.fill()
+      }
+    }
+    speckle(c, w, h, 145000, 0.11)
+    for (let i = 0; i < 2; i++) {
+      c.fillStyle = '#fffef5'
+      c.fillRect(0, 230, 512, 7)
+      c.fillRect(93, 119, 326, 6)
+      for (let x of [93, 412]) c.fillRect(x, 0, 7, 232)
+      c.translate(w, h)
+      c.rotate(pi)
+    }
+  })
+  const stripMat = new T.MeshStandardMaterial({ map: pitch, roughness: 0.94, metalness: 0.0 })
+  const strip = mesh(new T.PlaneGeometry(3.42, 22.86), stripMat, 0, 0.009)
+  strip.rotation.x = -pi / 2
+  strip.receiveShadow = true
+
+  // Dynamic wear patch decals near good length spots (darkens as match progresses)
+  const wearTex = texture(256, 256, (c) => {
+    const g = c.createRadialGradient(128, 128, 8, 128, 128, 120)
+    g.addColorStop(0, 'rgba(65,42,18,0.65)')
+    g.addColorStop(0.55, 'rgba(85,58,28,0.28)')
+    g.addColorStop(1, 'rgba(85,58,28,0)')
+    c.fillStyle = g
+    c.fillRect(0, 0, 256, 256)
+  })
+  const wearMat = new T.MeshBasicMaterial({ map: wearTex, transparent: true, opacity: 0.08, depthWrite: false })
+  const wearDecals = []
+  for (const [wx, wz, sx, sz] of [
+    [-0.45, 4.8, 1.15, 2.8],
+    [0.45, 5.4, 1.1, 2.6],
+    [0, -6.5, 1.3, 2.1],
+    [0, 8.2, 1.25, 1.8],
+  ]) {
+    const wd = mesh(new T.PlaneGeometry(sx, sz), wearMat, wx, 0.0115, wz)
+    wd.rotation.x = -pi / 2
+    wearDecals.push(wd)
+  }
+
+  // Painted outfield branding logos
+  const marking = texture(768, 210, (c, w, h) => {
+    c.fillStyle = '#1739639c'
+    c.fillRect(0, 0, w, h)
+    c.textAlign = 'center'
+    c.fillStyle = '#fbfbece0'
+    c.font = 'italic 112px Impact, sans-serif'
+    c.fillText('POWERPLAY', 384, 118, 645)
+    c.font = 'bold 36px Arial'
+    c.fillText('C R I C K E T   0 7   E D I T I O N', 384, 176)
+  })
+  for (const side of [1, -1]) {
+    const sign = mesh(
+      new T.PlaneGeometry(11, 3.9),
+      new T.MeshBasicMaterial({ map: marking, transparent: true, opacity: 0.62, depthWrite: false }),
+      0,
+      0.012,
+      side * 22,
+    )
+    sign.rotation.order = 'YXZ'
+    sign.rotation.x = -pi / 2
+    sign.rotation.y = side === 1 ? pi : 0
+  }
+
+  const ring = (r1, r2, y, h, material) =>
+    mesh(new T.CylinderGeometry(r2, r1, h, 128, 1, true), material, 0, y + h / 2)
+  // Crisp white boundary rope with glowing perimeter cushion
+  ring(65.85, 66.15, 0, 0.24, flat(0xfdf8e2))
+
+  const advert = (name, bg, fg, count) => {
+    const t = texture(1024, 80, (c) => {
+      c.fillStyle = bg
+      c.fillRect(0, 0, 1024, 80)
+      c.fillStyle = fg
+      c.font = 'italic bold 54px Arial'
+      c.textAlign = 'center'
+      c.fillText(name, 512, 60, 980)
+    })
+    t.repeat.x = -count
+    return flat(0xffffff, t)
+  }
+  const lowBoard = ring(69, 69.3, 0, 1.32, advert('POWERPLAY  ///  CRICKET 07', '#112442', '#beff43', 24))
+  const midBoard = ring(85, 85, 9.7, 1.85, advert('///   WORLD SERIES CRICKET   ///', '#244caa', '#effaff', 22))
+
+  // Sight-screens behind both ends (iconic Cricket 07 broadcast detail!)
+  const sightMat = new T.MeshStandardMaterial({ color: 0xf4f4ec, roughness: 0.65 })
+  const sightFrame = new T.MeshStandardMaterial({ color: 0x162235, roughness: 0.5 })
+  for (const sz of [-66.8, 66.8]) {
+    mesh(new T.BoxGeometry(15.5, 5.2, 0.45), sightMat, 0, 2.6, sz)
+    mesh(new T.BoxGeometry(16.1, 0.45, 0.6), sightFrame, 0, 5.3, sz)
+    mesh(new T.BoxGeometry(16.1, 0.4, 0.6), sightFrame, 0, 0.2, sz)
+  }
+
+  // Big stadium Jumbotron scoreboard screen
+  const jumboCanvas = document.createElement('canvas')
+  jumboCanvas.width = 512
+  jumboCanvas.height = 192
+  const jumboCtx = jumboCanvas.getContext('2d')
+  const jumboTex = new T.CanvasTexture(jumboCanvas)
+  jumboTex.colorSpace = T.SRGBColorSpace
+  const updateJumbo = (textTop, textMid, textBot) => {
+    jumboCtx.fillStyle = '#071226'
+    jumboCtx.fillRect(0, 0, 512, 192)
+    jumboCtx.strokeStyle = '#beff43'
+    jumboCtx.lineWidth = 6
+    jumboCtx.strokeRect(4, 4, 504, 184)
+    jumboCtx.textAlign = 'center'
+    jumboCtx.fillStyle = '#9ac0e8'
+    jumboCtx.font = 'bold 28px Arial'
+    jumboCtx.fillText(textTop, 256, 46, 470)
+    jumboCtx.fillStyle = '#ffffff'
+    jumboCtx.font = '900 66px Impact, Arial'
+    jumboCtx.fillText(textMid, 256, 118, 470)
+    jumboCtx.fillStyle = '#beff43'
+    jumboCtx.font = 'bold 28px Arial'
+    jumboCtx.fillText(textBot, 256, 166, 470)
+    jumboTex.needsUpdate = true
+  }
+  updateJumbo('HARBOUR OVAL', 'POWERPLAY 07', 'LIVE BROADCAST')
+  const jumbo = mesh(new T.PlaneGeometry(24, 9), new T.MeshBasicMaterial({ map: jumboTex, fog: false }), 22, 18.5, 81)
+  jumbo.rotation.y = pi + 0.26
+  const jumboBack = mesh(new T.BoxGeometry(25.2, 10, 0.9), sightFrame, 22.15, 18.5, 81.6)
+  jumboBack.rotation.y = pi + 0.26
+
+  // Dense multi-colored animated stadium crowd tiers
+  const crowd = texture(2048, 384, (c, w, h) => {
+    c.fillStyle = '#142034'
+    c.fillRect(0, 0, w, h)
+    for (let i = 0; i < 32; i++) {
+      c.fillStyle = '#7e889b'
+      c.fillRect(0, i * 12, w, 1)
+      for (let j = 0; j < 172; j++) {
+        const x = j * 11.9 + Math.random() * 5,
+          y = i * 12 + Math.random() * 4
+        if (j % 29 < 2) {
+          c.fillStyle = '#626d7a'
+          c.fillRect(x, y, 12, 11)
+          continue
+        }
+        c.fillStyle = [
+          '#c95c36',
+          '#e8e2ca',
+          '#89919b',
+          '#f0be59',
+          '#1582dc',
+          '#3e66ab',
+          '#17284a',
+          '#e4ecf9',
+          '#b55555',
+          '#299e63',
+        ][Math.floor(Math.random() * 10)]
+        c.fillRect(x, y, 8, 8)
+        c.fillStyle = Math.random() > 0.5 ? '#c49270' : '#5e392c'
+        c.fillRect(x + 2, y - 4, 4, 5)
+        c.fillStyle = '#121a28'
+        c.fillRect(x + 2, y - 5, 4, 2)
+      }
+    }
+  })
+  crowd.repeat.x = 6
+  const lowerBowl = ring(71, 87, 0, 10, flat(0xbac6d8, crowd))
+  ring(86, 86, 11.4, 2.6, flat(0x162438))
+  ring(85, 90, 13.9, 0.65, flat(0xc6c9c2))
+  const upperBowl = ring(85, 102, 14.5, 10, flat(0xbac3df, crowd))
+  ring(101, 101, 24, 1, flat(0x1f3046))
+  ring(87, 102, 24, 1.1, flat(0x43546b))
+  ring(87, 87, 23.8, 0.68, flat(0xf0e7dc))
+
+  // Steel roof trusses & soaring stadium floodlight towers
+  const metal = [],
+    lights = []
+  const bar = (g, x, y, z, w, h, d, a, tilt = 0) =>
+    g.push(new T.BoxGeometry(w, h, d).rotateX(tilt).translate(x, y, z).rotateY(a))
+  for (let i = 0; i < 100; i++) {
+    const a = (2 * pi * i) / 100
+    bar(metal, 0, 21, 99, 0.48, 17, 0.58, a)
+    bar(metal, 0, 24, 94, 0.3, 0.48, 15, a, -0.044)
+    bar(metal, 0, 12.6, 85.7, 0.36, 3, 0.52, a)
+    if (i % 2 === 0) bar(lights, 0, 23.6, 87, 5, 0.25, 0.2, a)
+  }
+  const glow = texture(128, 128, (c) => {
+    const grad = c.createRadialGradient(64, 64, 1, 64, 64, 64)
+    grad.addColorStop(0, '#fff8e2fe')
+    grad.addColorStop(0.27, '#ffefbe4f')
+    grad.addColorStop(1, '#ffe69000')
+    c.fillStyle = grad
+    c.fillRect(0, 0, 128, 128)
+  })
+  const lightSprites = []
+  const lightBeams = []
+  const beamMat = new T.MeshBasicMaterial({
+    color: 0xeaf4ff,
+    transparent: true,
+    opacity: 0.0,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+    side: T.DoubleSide,
+  })
+  for (let i = 0; i < 8; i++) {
+    const a = ((i + 0.5) * pi) / 4 + 0.06
+    bar(metal, 0, 28, 95, 2.0, 16.5, 1.5, a)
+    bar(metal, 0, 35, 95, 14.5, 7.2, 0.72, a, -0.21)
+    for (let j = -6; j <= 6; j++)
+      for (let k = -2; k <= 2; k++)
+        bar(lights, j, 35 + k * 1.25, 94 - k * 0.22, 0.85, 0.94, 0.48, a, -0.21)
+    const s = new T.Sprite(
+      new T.SpriteMaterial({ map: glow, blending: T.AdditiveBlending, depthWrite: false }),
+    )
+    scene.add(s)
+    s.position.set(92 * Math.sin(a), 35, 92 * Math.cos(a))
+    s.scale.set(34, 24, 1)
+    lightSprites.push(s)
+    // Soft volumetric light cone visible at night
+    const beam = mesh(new T.ConeGeometry(16, 48, 18, 1, true), beamMat)
+    beam.position.set(70 * Math.sin(a), 18, 70 * Math.cos(a))
+    beam.lookAt(0, 0, 0)
+    beam.rotateX(pi / 2)
+    lightBeams.push(beam)
+  }
+  mesh(mergeGeometries(metal), flat(0x8893a6))
+  mesh(mergeGeometries(lights), flat(0xfffeed))
+
+  // Three atmospheric sky domes (Sunset, Day, Night with stars!)
+  const skyMap = (palette, stars = false) =>
+    texture(2048, 1024, (c, w, h) => {
+      const g = c.createLinearGradient(0, 0, 0, 540)
+      ;[0, 0.48, 0.64, 0.77, 1].forEach((k, i) => g.addColorStop(k, palette[i]))
+      c.fillStyle = g
+      c.fillRect(0, 0, w, h)
+      if (stars) {
+        for (let i = 0; i < 650; i++) {
+          const sx = Math.random() * w, sy = Math.random() * 380
+          c.fillStyle = `rgba(255,255,240,${0.25 + Math.random() * 0.7})`
+          c.fillRect(sx, sy, 1.5 + Math.random() * 1.5, 1.5 + Math.random() * 1.5)
+        }
+      }
+      for (let i = 0; i < 360; i++) {
+        const x = Math.random() * w,
+          y = 220 + Math.random() * 255
+        c.fillStyle = palette[5]
+        for (let j = 0; j < 8; j++) {
+          c.beginPath()
+          c.ellipse(
+            x + Math.random() * 75,
+            y + Math.random() * 10,
+            Math.random() * 35,
+            Math.random() * 7,
+            0,
+            0,
+            pi * 2,
+          )
+          c.fill()
+        }
+      }
+    })
+  const skies = [
+    skyMap(['#164488', '#4682c8', '#89afe0', '#f9c99a', '#ffb079', '#fffffc18']),
+    skyMap(['#0b3975', '#2962b1', '#4e9ae5', '#88c6f7', '#f4f9ff', '#fffefa22']),
+    skyMap(['#010314', '#020822', '#061431', '#14264d', '#1e3c62', '#4a6b9412'], true),
+  ]
+  const dome = mesh(
+    new T.SphereGeometry(235, 48, 40),
+    new T.MeshBasicMaterial({ map: skies[0], side: T.BackSide, fog: false }),
+  )
+
+  // Stumps (named so bowled dismissal tilts/scatters them!) + bails
+  const wood = new T.MeshStandardMaterial({ color: 0xffe6b2, roughness: 0.45 })
+  const stumpsBat = []
+  for (const z of [-10.06, 10.06]) {
+    for (const x of [-0.1, 0, 0.1]) {
+      const stump = mesh(new T.CylinderGeometry(0.0175, 0.019, 0.714, 12), wood, x, 0.367, z)
+      stump.castShadow = true
+      if (z > 0) stumpsBat.push({ mesh: stump, baseX: x })
+      for (let k = 0; k < 3; k++)
+        mesh(new T.CylinderGeometry(0.0185, 0.0195, 0.087, 10), flat(0x194693), x, 0.2 + 0.18 * k, z)
+    }
+    for (const x of [-0.05, 0.05])
+      mesh(new T.BoxGeometry(0.112, 0.025, 0.022), wood, x, 0.738, z).name = 'bail' + Math.sign(z)
+  }
+
+  return {
+    setSky: (i) => {
+      dome.material.map = skies[i]
+      beamMat.opacity = i === 2 ? 0.075 : 0.0
+      lightSprites.forEach((s) => s.scale.set(i === 2 ? 48 : 30, i === 2 ? 34 : 21, 1))
+    },
+    setVenue: (venueId, pitchId = 'normal') => {
+      const vn = venues.find((x) => x.id === venueId) || venues[0]
+      const pt = pitchTypes[pitchId] || pitchTypes.normal
+      lowerBowl.material.color.setHex(vn.crowdTint)
+      upperBowl.material.color.setHex(vn.crowdTint)
+      lowBoard.material.map = advert(`POWERPLAY  ///  ${vn.name.toUpperCase()}`, vn.ringColor, vn.accentColor, 22).map
+      midBoard.material.map = advert(`///  ${vn.city.toUpperCase()}  ·  CRICKET 07  ///`, vn.ringColor, '#effaff', 20).map
+      stripMat.color.setHex(pt.color)
+      // Blend pitch tint subtly against base neutral so canvas texture retains grain
+      stripMat.color.lerp(new T.Color(0xffffff), 0.35)
+    },
+    setWear: (w) => {
+      const o = 0.05 + clamp(w) * 0.42
+      wearDecals.forEach((d) => (d.material.opacity = o))
+    },
+    updateJumbo,
+    stumpsBat,
+  }
+}
+
+export function makeScene(container) {
+  const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+  container.prepend(renderer.domElement)
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = T.PCFSoftShadowMap
+  renderer.toneMapping = T.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 1.06
+
+  const scene = new T.Scene(),
+    cam = new T.PerspectiveCamera(42, 1, 0.045, 340)
+  scene.background = new T.Color(0xadc9ef)
+  scene.fog = new T.FogExp2(0xfbe6d7, 0.0039)
+  const ambient = new T.HemisphereLight(0xfffafa, 0xd9cbb8, 1.55)
+  scene.add(ambient)
+  const key = new T.DirectionalLight(0xfff1d0, 2.35)
+  key.position.set(-15, 24, -14)
+  key.castShadow = true
+  key.shadow.mapSize.set(2048, 2048)
+  Object.assign(key.shadow.camera, { left: -18, right: 18, top: 18, bottom: -18, near: 1, far: 62 })
+  key.shadow.normalBias = 0.009
+  key.shadow.bias = -0.00025
+  scene.add(key)
+  // Soft rim light to give players broadcast separation from turf
+  const rim = new T.DirectionalLight(0xc9e2ff, 0.55)
+  rim.position.set(16, 12, 22)
+  scene.add(rim)
+
+  const env = stadium(scene)
+  const lighting = (i) => {
+    env.setSky(i)
+    key.color.setHex([0xfff0cc, 0xfffaf2, 0xdff2ff][i])
+    key.position.set(
+      ...[
+        [-15, 24, -14],
+        [-7, 29, -5],
+        [-13, 26, 9],
+      ][i],
+    )
+    key.intensity = [2.35, 2.45, 2.0][i]
+    ambient.intensity = [1.55, 1.72, 1.15][i]
+    rim.intensity = [0.65, 0.45, 0.95][i]
+    renderer.toneMappingExposure = [1.05, 1.02, 1.16][i]
+    scene.fog.color.setHex([0xfbe6d7, 0xc3e4ff, 0x0b1c3a][i])
+    scene.fog.density = i === 2 ? 0.0058 : 0.0038
+  }
+  const setVenue = (venueId, pitchId) => env.setVenue(venueId, pitchId)
+
+  const resize = () => {
+    cam.aspect = innerWidth / innerHeight
+    cam.updateProjectionMatrix()
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75))
+    renderer.setSize(innerWidth, innerHeight)
+  }
+  window.addEventListener('resize', resize)
+  resize()
+
+  const actors = new T.Group()
+  scene.add(actors)
+  const bails = scene.children.filter((o) => o.name === 'bail1')
+
+  // Raised leather cricket ball with seam
+  const ball = new T.Mesh(
+    new T.SphereGeometry(0.082, 24, 16),
+    new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0x8a8a8a, roughness: 0.28, metalness: 0.08 }),
+  )
+  const seam = new T.Mesh(
+    new T.TorusGeometry(0.082, 0.007, 8, 28),
+    new T.MeshStandardMaterial({ color: 0xa75d56, roughness: 0.6 }),
+  )
+  ball.add(seam)
+  scene.add(ball)
+  const shadow = new T.Mesh(
+    new T.CircleGeometry(0.105, 18),
+    new T.MeshBasicMaterial({ color: 0x101206, transparent: true, opacity: 0.48 }),
+  )
+  shadow.rotation.x = -pi / 2
+  scene.add(shadow)
+
+  // Impact VFX: pitch bounce dust puff + sweet-spot bat spark ring
+  const dust = new T.Mesh(
+    new T.RingGeometry(0.06, 0.22, 20),
+    new T.MeshBasicMaterial({ color: 0xe6d3b1, transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false }),
+  )
+  dust.rotation.x = -pi / 2
+  scene.add(dust)
+
+  const spark = new T.Mesh(
+    new T.RingGeometry(0.08, 0.34, 24),
+    new T.MeshBasicMaterial({ color: 0xd8ff66, transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false }),
+  )
+  scene.add(spark)
+
+  // Hawk-Eye glowing ball-tracking trajectory ribbon (visible in replay!)
+  const hawkLine = new T.Line(
+    new T.BufferGeometry(),
+    new T.LineBasicMaterial({ color: 0x4be1ff, transparent: true, opacity: 0.92 }),
+  )
+  hawkLine.visible = false
+  scene.add(hawkLine)
+
+  const hawkProj = new T.Line(
+    new T.BufferGeometry(),
+    new T.LineBasicMaterial({ color: 0xff5a6a, transparent: true, opacity: 0.92 }),
+  )
+  hawkProj.visible = false
+  scene.add(hawkProj)
+
+  // 3D stadium fireworks particle pool for SIX / 50 / 100 / WICKET / VICTORY!
+  const fwCount = 96
+  const fwPos = new Float32Array(fwCount * 3)
+  const fwCol = new Float32Array(fwCount * 3)
+  const fwVel = Array.from({ length: fwCount }, () => ({ x: 0, y: 0, z: 0, life: 0 }))
+  const fwGeo = new T.BufferGeometry()
+  fwGeo.setAttribute('position', new T.BufferAttribute(fwPos, 3))
+  fwGeo.setAttribute('color', new T.BufferAttribute(fwCol, 3))
+  const fwPoints = new T.Points(
+    fwGeo,
+    new T.PointsMaterial({ size: 0.95, vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false, blending: T.AdditiveBlending }),
+  )
+  fwPoints.frustumCulled = false
+  scene.add(fwPoints)
+  let fwSeed = ''
+  function launchFireworks(palette, origin = [0, 14, -48], spread = 16) {
+    for (let i = 0; i < fwCount; i++) {
+      const c = new T.Color(palette[i % palette.length])
+      const burst = Math.floor(i / 24)
+      const ox = origin[0] + (burst - 1.5) * spread * 0.95
+      const oy = origin[1] + (burst % 2) * 5.5
+      const oz = origin[2] + ((burst % 2) - 0.5) * 14
+      const a = Math.random() * pi * 2
+      const el = (Math.random() - 0.2) * pi * 0.85
+      const spd = 6 + Math.random() * 14
+      fwPos[i * 3] = ox
+      fwPos[i * 3 + 1] = oy
+      fwPos[i * 3 + 2] = oz
+      fwCol[i * 3] = c.r
+      fwCol[i * 3 + 1] = c.g
+      fwCol[i * 3 + 2] = c.b
+      fwVel[i] = { x: Math.cos(a) * Math.cos(el) * spd, y: Math.sin(el) * spd + 4, z: Math.sin(a) * Math.cos(el) * spd, life: 1.4 + Math.random() * 1.1 }
+    }
+    fwGeo.attributes.position.needsUpdate = true
+    fwGeo.attributes.color.needsUpdate = true
+  }
+  function stepFireworks(dt) {
+    let any = false
+    for (let i = 0; i < fwCount; i++) {
+      const p = fwVel[i]
+      if (p.life <= 0) {
+        fwPos[i * 3 + 1] = -99
+        continue
+      }
+      any = true
+      p.life -= dt
+      p.y -= 9.5 * dt
+      fwPos[i * 3] += p.x * dt
+      fwPos[i * 3 + 1] += p.y * dt
+      fwPos[i * 3 + 2] += p.z * dt
+    }
+    if (any) fwGeo.attributes.position.needsUpdate = true
+    fwPoints.visible = any
+  }
+  let lastDrawTime = 0
+
+  const monitor = document.getElementById('monitor')
+  const closeup = new T.PerspectiveCamera(28, 1, 0.1, 320)
+
+  // Bowling pitch cursor (color-coded by length: green yorker/full, amber good, red short/bouncer)
+  const target = new T.Mesh(
+    new T.RingGeometry(0.22, 0.37, 38),
+    new T.MeshBasicMaterial({ color: 0xbcff33, side: T.DoubleSide }),
+  )
+  target.rotation.x = -pi / 2
+  scene.add(target)
+
+  const targetCore = new T.Mesh(
+    new T.CircleGeometry(0.11, 24),
+    new T.MeshBasicMaterial({ color: 0xbcff33, side: T.DoubleSide, transparent: true, opacity: 0.72 }),
+  )
+  targetCore.rotation.x = -pi / 2
+  scene.add(targetCore)
+
+  // EA Cricket 07 style 3D hitting arc group (ground wedge + distance ring + rising parabolic loft arc)
+  const hitArc = new T.Group()
+  const wedgeGeo = new T.CircleGeometry(14, 24, pi / 2 - 0.3, 0.6)
+  wedgeGeo.rotateX(-pi / 2)
+  const wedgeMat = new T.MeshBasicMaterial({
+    color: 0xbfff40,
+    transparent: true,
+    opacity: 0.2,
+    side: T.DoubleSide,
+    depthWrite: false,
+  })
+  const wedge = new T.Mesh(wedgeGeo, wedgeMat)
+  hitArc.add(wedge)
+
+  const rimGeo = new T.RingGeometry(13.65, 14.08, 28, 1, pi / 2 - 0.34, 0.68)
+  rimGeo.rotateX(-pi / 2)
+  const rimMat = new T.MeshBasicMaterial({
+    color: 0xbfff40,
+    transparent: true,
+    opacity: 0.78,
+    side: T.DoubleSide,
+    depthWrite: false,
+  })
+  const arcRim = new T.Mesh(rimGeo, rimMat)
+  hitArc.add(arcRim)
+
+  const innerGeo = new T.RingGeometry(7.2, 7.45, 24, 1, pi / 2 - 0.28, 0.56)
+  innerGeo.rotateX(-pi / 2)
+  const innerRim = new T.Mesh(innerGeo, rimMat)
+  hitArc.add(innerRim)
+
+  const assist = new T.Mesh(
+    new T.PlaneGeometry(0.09, 13.8),
+    new T.MeshBasicMaterial({ color: 0xc0ff3f, transparent: true, opacity: 0.9, depthWrite: false }),
+  )
+  assist.rotation.order = 'YXZ'
+  assist.rotation.x = -pi / 2
+  assist.position.set(0, 0.008, -6.9)
+  hitArc.add(assist)
+
+  const loftArcGeo = new T.BufferGeometry()
+  const loftArcMat = new T.LineBasicMaterial({ color: 0xffc83d, transparent: true, opacity: 0.92 })
+  const loftArc = new T.Line(loftArcGeo, loftArcMat)
+  loftArc.visible = false
+  hitArc.add(loftArc)
+
+  // Subtle crease floor guide showing lateral shuffle track
+  const creaseGuide = new T.Mesh(
+    new T.PlaneGeometry(1.5, 0.055),
+    new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.38, depthWrite: false }),
+  )
+  creaseGuide.rotation.x = -pi / 2
+  creaseGuide.position.set(0, 0.025, strikerZ + 0.55)
+  scene.add(creaseGuide)
+
+  scene.add(hitArc)
+
+  const trail = new T.Line(
+    new T.BufferGeometry(),
+    new T.LineBasicMaterial({ color: 0xffffdc, transparent: true, opacity: 0.75 }),
+  )
+  scene.add(trail)
+
+  const marker = new T.Mesh(
+    new T.RingGeometry(0.36, 0.44, 38),
+    new T.MeshBasicMaterial({ color: 0x1a3418, side: T.DoubleSide, transparent: true, opacity: 0.92 }),
+  )
+  marker.rotation.x = -pi / 2
+  scene.add(marker)
+
+  let bat,
+    non,
+    def,
+    ump,
+    prevKey = '',
+    lastJumbo = ''
+
+  function roster(batting, bowling, s) {
+    const id = [
+      batting.id,
+      bowling.id,
+      batting.order.join('-'),
+      bowling.order.join('-'),
+      s.bowler,
+      batting.whites,
+      batting.kit,
+      batting.code,
+      bowling.code,
+      s.striker,
+      s.partner,
+      Math.floor(s.balls / 6) % 5,
+    ].join()
+    if (id === prevKey) return
+    prevKey = id
+    ball.material.color.setHex(batting.whites ? 0xa6091c : 0xffffff)
+    ball.material.emissive.setHex(batting.whites ? 0x350003 : 0x8e8e8e)
+    seam.material.color.setHex(batting.whites ? 0xffd09a : 0x843f2b)
+    for (const p of actors.children)
+      p.traverse((o) => {
+        if (o.material?.map) {
+          o.material.map.dispose()
+          o.material.dispose()
+          o.geometry.dispose()
+        }
+      })
+    actors.clear()
+    const make = (team, n, role, shadowCast = true) => {
+      const mirror =
+        role === 'bat'
+          ? team.xi[n].hand === 'L'
+          : role === 'field' && n === s.bowler && ['pl', 'sla', 'lws'].includes(team.xi[n].style)
+      let p = new Player(team, n, role, mirror)
+      actors.add(p.root)
+      p.root.traverse((o) => (o.castShadow = shadowCast))
+      p.pose()
+      return p
+    }
+    bat = make(batting, s.striker, 'bat')
+    non = make(batting, s.partner, 'bat')
+    const ids = bowling.xi.map((_, i) => i).filter((i) => i !== s.bowler && i !== bowling.keeper)
+    def = [bowling.keeper, ...ids, s.bowler].map((n, i) =>
+      make(bowling, n, i === 0 ? 'keep' : 'field', i <= 2 || i === 10),
+    )
+    ump = make(bowling, 0, 'ump')
+    ump.root.position.set(-0.16, 0, -11.8)
+    ump.root.rotation.y = pi
+  }
+
+  const easeWeight = (p) => clamp((p - 0.24) * 1.68)
+
+  function draw(g) {
+    const { phase, clock, shot, res, delivery: d, time, batting, progress: p, post, replay } = g
+    const run = phase === 'run',
+      flight = phase === 'flight',
+      hit = phase === 'hit' || phase === 'result',
+      live = flight || hit,
+      following = hit && !res.miss
+
+    // Update stadium wear & Jumbotron periodically
+    env.setWear(g.wear || 0)
+    const jKey = g.jumboText || ''
+    if (jKey && jKey !== lastJumbo) {
+      lastJumbo = jKey
+      const [a, b, c] = jKey.split('|')
+      env.updateJumbo(a || '', b || '', c || '')
+    }
+
+    const runP = run ? clamp(clock / 1.6) : live ? 1 : 0
+    const fp = flight ? Math.min(1, p) : hit ? 1 : 0
+    const creaseX = g.creaseX || 0
+
+    // EA Cricket 07 3D Hitting Arc anchored at live batter creaseX
+    const showArc = batting && !replay && (phase === 'ready' || run || (flight && fp < 0.72 && !shot))
+    hitArc.visible = creaseGuide.visible = showArc
+    if (showArc) {
+      const arcColor = g.blockPreview ? 0x4be1ff : g.loftPreview ? 0xffc83d : 0xbfff40
+      wedgeMat.color.setHex(arcColor)
+      rimMat.color.setHex(arcColor)
+      assist.material.color.setHex(arcColor)
+      hitArc.position.set(creaseX, 0.032, strikerZ)
+      hitArc.rotation.y = -g.angle
+      hitArc.scale.setScalar(g.blockPreview ? 0.36 : g.loftPreview ? 1.25 : 1.0)
+      loftArc.visible = !!g.loftPreview && !g.blockPreview
+      if (loftArc.visible) {
+        const pts = []
+        for (let i = 0; i <= 20; i++) {
+          const f = i / 20
+          const dist = f * 26
+          const elev = Math.sin(f * pi) * 7.2
+          pts.push(v(0, 0.55 + elev, -dist))
+        }
+        loftArcGeo.setFromPoints(pts)
+        loftArc.frustumCulled = false
+      }
+    }
+
+    const shotP = shot
+      ? hit
+        ? 0.5 + post * 1.78
+        : clamp((fp - shot.t) / Math.max(0.035, 1 - shot.t)) * 0.5
+      : 0
+    const manual = batting && g.runner && following
+    const runs = manual
+      ? runnerAt(g.runner, post)
+      : following && res.runs > 0 && res.runs < 4
+        ? clamp((post - 0.3) / Math.max(0.8, res.duration - 0.3)) * res.runs
+        : 0
+    const moving = following && runs % 1 > 0.001
+    const u = runs % 2 > 1 ? 2 - (runs % 2) : runs % 2
+    const footPush = shot?.foot === 'back' ? 0.36 : shot?.foot === 'front' ? -0.34 : 0
+
+    bat.root.rotation.y = runs % 2 > 1 !== !!(manual && g.runner.returning && !replay) ? pi : 0
+    bat.root.position.set(
+      creaseX - 0.285 * g.hand + Math.min(1, runs * 6) * (0.75 + 0.285 * g.hand - creaseX),
+      0,
+      9.46 - u * 18.8 - (shot?.advance && !moving ? 0.42 * Math.sin(pi * clamp(shotP)) : moving ? 0 : footPush * clamp(shotP * 2)),
+    )
+    non.root.position.set(-1.74 * g.arm + u * (1.74 * g.arm - 0.85), 0, -9.35 + u * 18.66)
+    non.root.rotation.y = pi + bat.root.rotation.y
+
+    const dt = clamp((time - lastDrawTime) || 0.016, 0, 0.08)
+    lastDrawTime = time
+    // No distracting sky fireworks on routine balls: let the 3D player celebrations own the moment.
+    stepFireworks(dt)
+
+    const isResult = phase === 'result' && !replay && !!res
+    const isWicketCeleb = hit && !replay && !!res?.out && (phase === 'result' || post > 0.22)
+    const isMilestoneCeleb = isResult && !!g.milestone
+    const isSixCeleb = isResult && !res?.out && res?.runs >= 6
+    const isFourCeleb = isResult && !res?.out && res?.runs === 4
+    const batCeleb = isMilestoneCeleb
+      ? (g.milestone >= 100 ? 'batraise100' : 'batraise')
+      : isWicketCeleb
+        ? 'walkoff'
+        : isSixCeleb || isFourCeleb
+          ? 'fistpump'
+          : ''
+    if (isWicketCeleb && phase === 'result') {
+      // Dismissed batter trudges slowly off toward the pavilion
+      const off = clamp(clock * 0.85, 0, 2.8)
+      bat.root.position.x += off
+      bat.root.rotation.y = -pi / 2
+    }
+    if (isMilestoneCeleb) {
+      // Non-striker jogs down the pitch to meet and congratulate the batter!
+      const greet = clamp(clock * 0.72, 0, 1)
+      non.root.position.z += (strikerZ - 2.35 - non.root.position.z) * greet
+      non.root.position.x += (creaseX + 0.55 - non.root.position.x) * greet
+      non.root.rotation.y = Math.atan2(non.root.position.x - bat.root.position.x, non.root.position.z - bat.root.position.z)
+    }
+    const nonCeleb = isMilestoneCeleb
+      ? (clock > 1.3 ? 'highfive' : 'clap')
+      : isSixCeleb || isFourCeleb
+        ? 'clap'
+        : ''
+
+    bat.pose({
+      time,
+      run: moving ? 1 : isWicketCeleb && phase === 'result' ? 0.55 : 0,
+      swing: shotP,
+      angle: (shot?.angle || 0) * g.hand,
+      type: shot?.type,
+      style: shot?.style || '',
+      foot: shot?.foot || 'auto',
+      reach: clamp(((d?.at[0] || 0) - creaseX) * g.hand + 0.285, -0.69, 1.08),
+      load: easeWeight(fp),
+      height: d?.at[1],
+      celeb: batCeleb,
+    })
+    non.pose({
+      time,
+      run: moving ? 1 : isMilestoneCeleb && clock < 1.25 ? 0.65 : 0,
+      celeb: nonCeleb,
+      celebPhase: 0.4,
+    })
+
+    // Ball & luminous trail. Boundaries and misses keep rolling/flying through the result phase.
+    const points = []
+    const ext = hit && res?.extended
+    const ballT = ext ? post + (phase === 'result' ? g.clock : 0) : post
+    if (hit) {
+      for (let i = 7; i >= 0; i--) points.push(v(...res.position(Math.max(0, ballT - i * 0.017))))
+    } else if (flight) {
+      for (let i = 7; i >= 0; i--) points.push(v(...d.pos(Math.max(0, fp - i * 0.014))))
+    }
+    const ballOn = live && !(ext && ballT > (res.endTime ?? res.duration))
+    ball.visible = shadow.visible = trail.visible = ballOn
+    if (live) {
+      ball.position.copy(points[points.length - 1])
+      const spinScale = d?.rpm ? d.rpm / 90 : d?.spin ? 24 : 18
+      const axisDir = d?.seamAxis || 1
+      ball.rotation.x = time * spinScale
+      ball.rotation.z = time * (d?.spin ? spinScale * 0.65 * axisDir : 3.2 * axisDir)
+      ball.scale.setScalar(!g.camera && flight ? 1.16 : 1.0)
+      shadow.position.set(ball.position.x, 0.019, ball.position.z)
+      shadow.material.opacity = clamp(0.5 - ball.position.y * 0.04, 0.08, 0.48)
+      trail.geometry.setFromPoints(points)
+      trail.material.color.setHex(following && res?.runs >= 6 ? 0xbeff43 : following && res?.runs === 4 ? 0x5fd6ff : 0xffffdc)
+      trail.frustumCulled = false
+    }
+
+    // Bounce dust puff VFX
+    if (flight && d && Math.abs(d.pos(fp)[2] - d.bounce) < 1.25 && d.pos(fp)[1] < 0.35) {
+      const f = clamp(1 - Math.abs(d.pos(fp)[2] - d.bounce) / 1.25)
+      dust.position.set(d.x, 0.024, d.bounce)
+      dust.scale.setScalar(0.8 + (1 - f) * 2.4)
+      dust.material.opacity = f * 0.55
+    } else {
+      dust.material.opacity = 0
+    }
+
+    // Bat sweet-spot spark ring
+    if (following && post < 0.32 && (res?.quality || 0) > 0.6) {
+      const f = post / 0.32
+      spark.position.set(d.at[0], d.at[1], strikerZ - 0.1)
+      spark.lookAt(cam.position)
+      spark.scale.setScalar(0.6 + f * 3.1)
+      spark.material.opacity = (1 - f) * 0.85
+      spark.material.color.setHex(res.quality > 0.84 ? 0xbeff43 : 0xffe07a)
+    } else {
+      spark.material.opacity = 0
+    }
+
+    // Hawk-Eye trajectory arc during replays
+    if (replay && d && (flight || hit)) {
+      const pre = []
+      for (let z = -8.95; z <= d.bounce; z += 0.45) pre.push(v(...d.point(z)))
+      pre.push(v(...d.point(d.bounce)))
+      hawkLine.geometry.setFromPoints(pre)
+      hawkLine.visible = true
+      const proj = []
+      for (let z = d.bounce; z <= 10.1; z += 0.25) proj.push(v(...d.point(z)))
+      hawkProj.geometry.setFromPoints(proj)
+      hawkProj.material.color.setHex(d.onTarget ? 0xff4c5e : 0xbeff43)
+      hawkProj.visible = true
+    } else {
+      hawkLine.visible = hawkProj.visible = false
+    }
+
+    // Flying bails + shattering stumps on Bowled / Run out
+    const broken =
+      hit && res.out === 'Run out'
+        ? clamp((post - res.duration + 0.1) * 9)
+        : hit && res.out === 'Bowled'
+          ? clamp((post - 0.08) * 2.2)
+          : hit && res.out === 'Stumped'
+            ? clamp((post - 0.16) * 3.5)
+            : 0
+    bails.forEach((b, i) => {
+      b.position.set(
+        (i ? 1 : -1) * (0.05 + broken * (0.48 + i * 0.18)),
+        0.738 * (1 - broken) + 3.0 * broken * (1 - broken) + 0.03 * broken,
+        10.06 + broken * (0.98 + i * 0.46),
+      )
+      b.rotation.set(broken * 9.2, broken * 13, broken * 5.8)
+    })
+    env.stumpsBat.forEach(({ mesh: st, baseX }, i) => {
+      const tilt = res?.out === 'Bowled' ? broken * (i === 1 ? 1.15 : i === 0 ? -0.35 : 0.42) : 0
+      st.rotation.x = tilt
+      st.rotation.z = tilt * (i - 1) * 0.35
+      st.position.set(baseX, 0.367 - tilt * 0.18, 10.06 + tilt * 0.28)
+    })
+
+    // Umpire broadcast signals on results
+    let umpSignal = ''
+    if (hit && post > 0.2 && res) {
+      if (res.out) umpSignal = 'out'
+      else if (res.wide) umpSignal = 'wide'
+      else if (res.noBall) umpSignal = 'noball'
+      else if (res.runs === 6) umpSignal = 'six'
+      else if (res.runs === 4) umpSignal = 'four'
+    }
+    ump.pose({ time, signal: umpSignal })
+
+    const ballPos = ball.position
+    const isCatch = res?.out === 'Caught' && res?.fielder >= 0
+    const celebCenter = isCatch
+      ? v(...res.position(res.pickup))
+      : res?.out === 'Run out' || res?.out === 'Stumped'
+        ? v(0, 0, 7.6)
+        : v(g.arm * (g.around ? -1 : 1) * 0.85, 0, -5.2)
+    const huddleModes = ['highfive', 'roar', 'jump', 'highfive', 'airplane', 'jump', 'clap', 'roar', 'highfive']
+    for (let i = 0; i < def.length; i++) {
+      const player = def[i],
+        root = player.root,
+        [x, z] = field[i]
+      root.position.set(i === 0 ? 0.66 * g.hand : x, 0, z)
+      root.rotation.y = Math.atan2(x, z - 9)
+      const cPhase = i * 0.73
+      if (i === 10) {
+        root.rotation.y = pi
+        const bowlSide = g.arm * (g.around ? -1 : 1)
+        root.position.set(bowlSide * (1.04 + fp * 0.63), 0, -9 - (1 - runP) * (g.pace ? 11.2 : 5.8) + fp * 2.1)
+        if (isWicketCeleb) {
+          // Bowler turns inward toward the huddle / stumps and roars or runs airplane!
+          const rush = phase === 'result' ? clamp(clock * 0.9, 0, 1) : clamp((post - 0.25) * 0.8, 0, 0.75)
+          root.position.lerp(celebCenter.clone().add(v(0, 0, isCatch ? -1.4 : 0.0)), rush * (isCatch ? 0.92 : 0.65))
+          root.rotation.y = Math.atan2(root.position.x - celebCenter.x, root.position.z - celebCenter.z) + (isCatch ? 0 : Math.sin(time * 2.1) * 0.35)
+        } else if (isMilestoneCeleb) {
+          root.rotation.y = Math.atan2(root.position.x - bat.root.position.x, root.position.z - bat.root.position.z)
+        }
+        const bowlCeleb = isWicketCeleb
+          ? (isCatch ? (phase === 'result' && clock > 1.0 ? 'highfive' : 'airplane') : (phase === 'result' && clock > 1.1 ? 'roar' : 'airplane'))
+          : isMilestoneCeleb
+            ? 'clap'
+            : isSixCeleb
+              ? 'disappointed'
+              : ''
+        player.pose({
+          time,
+          run: run ? (g.pace ? 1 : 0.7) : flight ? 0.56 : isWicketCeleb && phase !== 'result' ? 0.8 : 0,
+          bowl: run && runP > 0.68 ? (runP - 0.68) * 1.9 : flight ? 0.57 + Math.min(0.64, fp * 1.2) : -1,
+          pace: g.pace ? 1 : 0,
+          celeb: bowlCeleb,
+          celebPhase: cPhase,
+        })
+      } else if (!following) {
+        if (i === 0 && d && (flight || hit)) {
+          const grab = res?.byes ? clamp((fp - 0.68) * 1.4, 0, 0.55) : clamp((fp - 0.68) * 2.6)
+          root.position.x += (clamp(d.at[0], -1, 1) - root.position.x) * grab
+        }
+        if (isWicketCeleb) {
+          // Teammates sprint inward to mob the bowler around a lively circle
+          const rushBase = phase === 'result' ? clamp(clock * (0.72 + (i % 3) * 0.14), 0, 0.94) : clamp((post - 0.25) * 0.55, 0, 0.55)
+          const ringA = (i / 10) * pi * 2 + 0.3
+          const rad = i < 5 ? 1.55 : 2.85
+          const huddleSpot = celebCenter.clone().add(v(Math.cos(ringA) * rad, 0, Math.sin(ringA) * rad))
+          root.position.lerp(huddleSpot, rushBase)
+          root.rotation.y = Math.atan2(root.position.x - celebCenter.x, root.position.z - celebCenter.z)
+        } else if (isMilestoneCeleb) {
+          root.rotation.y = Math.atan2(root.position.x - bat.root.position.x, root.position.z - bat.root.position.z)
+        }
+        const fCeleb = isWicketCeleb
+          ? (phase === 'result' ? huddleModes[i % huddleModes.length] : 'airplane')
+          : isMilestoneCeleb
+            ? 'clap'
+            : ''
+        player.pose({
+          time,
+          run: isWicketCeleb && phase !== 'result' ? 0.85 : 0,
+          catchY: !isWicketCeleb && !isMilestoneCeleb && i === 1 ? 0.67 : !isWicketCeleb && !isMilestoneCeleb && i === 0 && hit ? 0.64 : -1,
+          celeb: fCeleb,
+          celebPhase: cPhase,
+        })
+      }
+      if (following) {
+        const end = v(...res.position(res.pickup)),
+          from = root.position.clone()
+        const dist = from.distanceTo(end)
+        const step =
+          i === res.fielder
+            ? clamp((post - 0.26) / Math.max(0.05, res.pickup - 0.26))
+            : isWicketCeleb
+              ? clamp(((phase === 'result' ? clock : post - 0.3) * (0.68 + (i % 3) * 0.14)), 0, 0.92)
+              : clamp(((post - 0.32) * 5.5) / Math.max(1, dist), 0, 0.26)
+        if (i === 0 && res.throwing && res.fielder !== 0 && !isWicketCeleb) {
+          end.set(0, 0, 10.34)
+          root.position.lerp(end, clamp(post / 1.2))
+          root.rotation.y = Math.atan2(-ballPos.x, 10.34 - ballPos.z)
+          player.pose({ time, catchY: 0.78 })
+          continue
+        }
+        const ringA = (i / 10) * pi * 2 + 0.25
+        const rad = i < 5 ? 1.55 : 2.75
+        const targetPos = isWicketCeleb && i !== res.fielder
+          ? celebCenter.clone().add(v(Math.cos(ringA) * rad, 0, Math.sin(ringA) * rad))
+          : end
+        root.position.lerp(targetPos, step)
+        root.position.y = 0
+        if (i === res.fielder && post >= res.pickup - 0.1 && !isWicketCeleb)
+          root.position.addScaledVector(from.clone().sub(end).setY(0).normalize(), 0.31)
+        root.rotation.y = isWicketCeleb && i !== res.fielder
+          ? Math.atan2(root.position.x - celebCenter.x, root.position.z - celebCenter.z)
+          : isWicketCeleb && i === res.fielder
+            ? Math.atan2(root.position.x, root.position.z) + Math.sin(time * 2.2) * 0.4
+            : isMilestoneCeleb
+              ? Math.atan2(root.position.x - bat.root.position.x, root.position.z - bat.root.position.z)
+              : Math.atan2(from.x - targetPos.x, from.z - targetPos.z)
+        const isDiving = i === res.fielder && res.diving && res.pickup - post < 0.34 && post < res.pickup + 0.35
+        const followCeleb = isWicketCeleb
+          ? (i === res.fielder
+              ? (phase !== 'result' && post < res.pickup + 0.75 ? 'kneeslide' : 'roar')
+              : (phase === 'result' ? huddleModes[i % huddleModes.length] : 'airplane'))
+          : isMilestoneCeleb
+            ? 'clap'
+            : ''
+        player.pose({
+          time,
+          run: !isWicketCeleb && step > 0 && step < 0.94 ? 1 : (isWicketCeleb && i !== res.fielder && step < 0.78 ? 0.85 : 0),
+          dive: isDiving ? clamp(1 - Math.abs(post - res.pickup) / 0.34) : 0,
+          celeb: followCeleb,
+          celebPhase: cPhase,
+          catchY:
+            !isWicketCeleb && !isMilestoneCeleb && i === res.fielder && res.pickup - post < 0.31
+              ? post > res.pickup + 0.1
+                ? 1.32
+                : end.y
+              : -1,
+        })
+      }
+    }
+
+    // Color-coded bowling cursor (Cricket 07 yorker/full=green, good=amber, short/bouncer=red)
+    const curZ = d ? d.bounce : g.length
+    const curColor = curZ >= 5.7 ? 0xbcff33 : curZ >= 3.6 ? 0xffd166 : 0xff5a6a
+    target.material.color.setHex(curColor)
+    targetCore.material.color.setHex(curColor)
+    target.visible = targetCore.visible = marker.visible = !hit && (!batting || run || flight) && fp < 0.77
+    target.position.set(d ? d.x : g.line, 0.027, curZ)
+    targetCore.position.set(target.position.x, 0.026, target.position.z)
+    marker.position.copy(target.position)
+    marker.scale.setScalar(1.12 + Math.sin(time * 5) * 0.09)
+
+    // Dynamic EA Cricket 07 cameras — separate saved preset for batting & bowling + height/zoom/follow!
+    const preset = getCamPreset(batting, g.camera)
+    const camId = preset.id
+    const hOff = Number(g.camHeight) || 0
+    const zOff = Number(g.camZoom) || 0
+    const followBall = g.camFollow !== false
+    const ease = (t) => clamp(t) ** 2 * (3 - 2 * clamp(t))
+    const zoom = ease((runP - 0.38) * 0.77 + fp * 0.66)
+
+    let e, l, fov
+    if (replay) {
+      // Dramatic side-on Hawk-Eye replay angle
+      e = v(11.8, 2.5, 2.2)
+      l = v(0, 0.82, 8.2)
+      fov = 25
+    } else if (batting) {
+      if (camId === 'close') {
+        e = v(1.32 + creaseX * 0.55, 1.88, 13.7)
+        l = v(creaseX * 0.3, 1.06, -3.2)
+        fov = 44
+      } else if (camId === 'pro') {
+        e = v(0.28 + creaseX * 0.45, 2.65, 16.4)
+        l = v(creaseX * 0.25, 0.95, -4.5)
+        fov = 50
+      } else if (camId === 'high') {
+        e = v(0.0 + creaseX * 0.35, 8.6, 25.5)
+        l = v(0, 0.75, -5.5)
+        fov = 38
+      } else if (camId === 'side') {
+        e = v(29.5, 5.2, 0.0)
+        l = v(0, 0.9, 0.0)
+        fov = 44
+      } else if (camId === 'bowler') {
+        e = v(-1.25, 2.95, -19.8)
+        l = v(0, 0.92, 6.2)
+        fov = 40
+      } else {
+        // broadcast
+        e = v(-0.3, 10.45, -51)
+        l = v(0, 0.72, -6.65 + zoom * 13.72)
+        fov = 15.6 - zoom * 9.4
+      }
+    } else {
+      if (camId === 'close') {
+        const bowlSide = g.arm * (g.around ? -1 : 1)
+        e = v(bowlSide * 0.9, 3.05, -20.5 + runP * 3.8)
+        l = v(g.line * 0.5, 0.86, 5.8)
+        fov = 44
+      } else if (camId === 'low') {
+        e = v(-1.35, 2.1, -17.4)
+        l = v(g.line * 0.45, 0.95, 6.5)
+        fov = 42
+      } else if (camId === 'tactical') {
+        e = v(0, 12.2, -31)
+        l = v(0, 0.65, 4.2)
+        fov = 32
+      } else if (camId === 'batter') {
+        e = v(0.45, 2.25, 14.8)
+        l = v(0, 1.0, -5.0)
+        fov = 46
+      } else if (camId === 'side') {
+        e = v(29.5, 5.2, 0.0)
+        l = v(0, 0.9, 0.0)
+        fov = 44
+      } else {
+        // broadcast
+        e = v(-0.3, 10.45, -51)
+        l = v(0, 0.72, -6.65 + zoom * 13.72)
+        fov = 15.6 - zoom * 9.4
+      }
+    }
+
+    if (!replay && (!following || !followBall)) {
+      e.y = Math.max(1.1, e.y + hOff)
+      fov = clamp(fov + zOff, 6, 72)
+    }
+
+    if (followBall && following && post > 0.19) {
+      const angle = res.angle + (res.angle > 0 ? -1 : 1) * 1.03
+      const dist = Math.hypot(ballPos.x, ballPos.z)
+      e = v(68 * Math.sin(angle), res.runs >= 6 ? 11.2 : 13.5, -68 * Math.cos(angle))
+      l = v(ballPos.x * 0.95, Math.max(1.05, ballPos.y * 0.88), ballPos.z * 0.95)
+      fov = (2 * Math.atan((6.7 + Math.min(3, dist * 0.09) + ballPos.y * 0.4) / e.distanceTo(l)) * 180) / pi
+      if (res.throwing && post > res.pickup + 0.36) {
+        e = v(14, 5.1, 1)
+        l = v(0, 0.86, 9)
+        fov = 22
+      }
+    }
+
+    // Cinematic hero close-up orbit cameras on milestones, wicket huddles, and sixes!
+    if (phase === 'result' && !replay && res) {
+      if (g.milestone) {
+        const orbit = clock * 0.42 - 0.35
+        e = bat.root.position.clone().add(v(Math.sin(orbit) * 5.8, 1.95, -Math.cos(orbit) * 5.8))
+        l = bat.root.position.clone().add(v(0, 1.45, -0.2))
+        fov = 42
+      } else if (res.out) {
+        const orbit = clock * 0.34 + 0.45
+        e = celebCenter.clone().add(v(Math.sin(orbit) * 7.2, 2.35, Math.cos(orbit) * 7.2))
+        l = celebCenter.clone().add(v(0, 1.2, 0))
+        fov = 43
+      } else if (res.runs >= 6) {
+        const orbit = clock * 0.28 + 0.2
+        e = bat.root.position.clone().add(v(Math.sin(orbit) * 5.8, 1.9, -Math.cos(orbit) * 5.8))
+        l = bat.root.position.clone().add(v(0, 1.45, 0))
+        fov = 42
+      }
+    }
+
+    const back = preset.hideKeeper && !replay
+
+    // Subtle broadcast camera shake on big moments (bowled / six / direct hit)
+    let shake = 0
+    if (hit && post < 0.38 && res) {
+      if (res.out === 'Bowled' || res.out === 'Run out') shake = (1 - post / 0.38) * 0.18
+      else if (res.runs >= 6 && post < 0.22) shake = (1 - post / 0.22) * 0.11
+    }
+    fov *= Math.max(1, 1.05 / cam.aspect)
+    cam.position.copy(e)
+    if (shake > 0) {
+      cam.position.x += Math.sin(time * 95) * shake
+      cam.position.y += Math.cos(time * 83) * shake
+    }
+    cam.lookAt(l)
+    cam.fov = fov
+    cam.updateProjectionMatrix()
+
+    def[0].root.visible = !back || following
+    ump.root.visible = !replay || following
+    renderer.render(scene, cam)
+
+    // Broadcast picture-in-picture inset
+    const inset = innerWidth > 710 && innerHeight > 520 && !replay && phase !== 'result'
+    monitor.hidden = !inset
+    if (inset) {
+      const w = Math.round(Math.min(innerWidth * 0.148, innerHeight * 0.255)),
+        h = Math.round(w * 0.76)
+      const x = Math.round(innerWidth * 0.03),
+        y = innerHeight - h - Math.round(innerHeight * 0.036)
+      monitor.style.width = w + 'px'
+      monitor.style.height = h + 'px'
+      const focal = following ? bat.root : flight ? bat.root : def[10].root
+      closeup.aspect = w / h
+      closeup.position.copy(focal.position).add(following ? v(12, 6, 6) : flight ? v(3.1, 1.57, -4.1) : v(1.36, 1.83, 5.17))
+      closeup.lookAt(focal.position.clone().add(v(0, following ? 0.5 : 0.69, 0)))
+      closeup.fov = following ? 23 : 30
+      closeup.updateProjectionMatrix()
+      renderer.setScissorTest(true)
+      renderer.setViewport(x, y, w, h)
+      renderer.setScissor(x, y, w, h)
+      renderer.shadowMap.autoUpdate = false
+      renderer.render(scene, closeup)
+      renderer.shadowMap.autoUpdate = true
+      renderer.setScissorTest(false)
+      renderer.setViewport(0, 0, innerWidth, innerHeight)
+    }
+  }
+
+  function pick(x, y) {
+    const ray = new T.Raycaster()
+    ray.setFromCamera({ x: (x / innerWidth) * 2 - 1, y: 1 - (y / innerHeight) * 2 }, cam)
+    return ray.ray.intersectPlane(new T.Plane(v(0, 1, 0), 0), v())
+  }
+
+  return { draw, roster, pick, lighting, setVenue }
+}

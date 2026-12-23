@@ -174,5 +174,4 @@ npm run preview # Runs a short real-time Chrome smoke test
 │   └── template.html / *.css    # Layout shell and broadcast styling
 └── test*.mjs                    # Node unit tests (41 passing checks)
 ```
-#   C r i c k e t  
- 
+#

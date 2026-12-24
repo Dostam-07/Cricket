@@ -1,5 +1,6 @@
 import { overText, done } from './cricket.js'
 import { evidenceRows } from './review.js'
+import { batterTrait, bowlerTrait, pressureLabel } from './traits.js'
 
 export function scoreContext(s, limit, target, test) {
   const fall = s.fow?.at(-1)
@@ -22,9 +23,13 @@ export function scoreboard(s, t, opp, limit, target, practice = false, test = fa
       const b = s.batters[index]
       const cVal = b.conf ?? 0.4
       const cTag = confLabel(cVal)
+      const bStam = b.stamina ?? 1
+      const bsTag = staminaLabel(bStam)
+      const bTrait = i ? null : batterTrait(t.players[index], index)
+      const traitHtml = bTrait ? '<em class="trait-pill bat" title="' + bTrait.tip + '">' + bTrait.label + '</em>' : ''
       const conf = i
         ? ''
-        : '<div class="stat-line"><span class="conf" title="Confidence"><i style="width:' + Math.round(cVal * 100) + '%"></i></span><em class="stat-tag ' + cTag.toLowerCase() + '">' + cTag + '</em></div>'
+        : '<div class="stat-line"><span class="conf" title="Confidence"><i style="width:' + Math.round(cVal * 100) + '%"></i></span><em class="stat-tag ' + cTag.toLowerCase() + '">' + cTag + '</em><span class="stamina bat-stam" title="Batter stamina ' + Math.round(bStam * 100) + '%"><i style="width:' + Math.round(bStam * 100) + '%"></i></span><em class="stat-tag ' + bsTag.toLowerCase() + '">' + bsTag + '</em>' + traitHtml + '</div>'
       return (
         '<div class="playerName">' +
         t.players[index] +
@@ -57,10 +62,17 @@ export function scoreboard(s, t, opp, limit, target, practice = false, test = fa
         ? 'NEED ' + Math.max(0, target - s.score) + ' OFF ' + (limit - s.balls)
         : 'RR ' + ((6 * s.score) / Math.max(1, s.balls)).toFixed(2)
   const bowler = opp.players[s.bowler]
+  const bwStyle = opp.squad?.[s.bowler]?.style || 'pf'
+  const bwTrait = bowlerTrait(bowler, bwStyle)
   const stamVal = s.bowling?.[s.bowler]?.stamina ?? 1
   const stam = Math.round(stamVal * 100)
   const sTag = staminaLabel(stamVal)
-  const stamHtml = '<div class="stat-line"><span class="stamina" title="Bowler stamina ' + stam + '%"><i style="width:' + stam + '%"></i></span><em class="stat-tag ' + sTag.toLowerCase() + '">' + sTag + '</em></div>'
+  const stamHtml = '<div class="stat-line"><span class="stamina" title="Bowler stamina ' + stam + '%"><i style="width:' + stam + '%"></i></span><em class="stat-tag ' + sTag.toLowerCase() + '">' + sTag + '</em><em class="trait-pill bowl" title="' + bwTrait.tip + '">' + bwTrait.label + '</em></div>'
+  const pVal = Math.round(s.pressure || 0)
+  const pTag = pressureLabel(pVal)
+  const pressureHtml = !practice && pTag
+    ? '<div class="pressure-meter" title="Field pressure from dots &amp; wickets"><span class="p-bar"><i style="width:' + pVal + '%"></i></span><em>' + pTag + '</em></div>'
+    : ''
   board.innerHTML =
     '<div class="tvscore">' +
     t.flag +
@@ -83,6 +95,7 @@ export function scoreboard(s, t, opp, limit, target, practice = false, test = fa
     '</div><div class="rate' + (s.freeHit ? ' freehit' : '') + '">' +
     '<span>' + chase + '</span>' +
     (practice ? '' : '<small>PART ' + stand + (projected == null ? '' : ' · PROJ ' + projected) + '</small>') +
+    pressureHtml +
     '</div>'
 }
 
@@ -250,8 +263,20 @@ export function inset(r) {
   )
 }
 
-// Compact end-of-over TV recap card with ball pills, bowler figures & quick bowling actions
-export function overRecapCard({ overNum, scoreText, overRuns, overWkts, balls, bowlerName, bowlerStats, isBowling }) {
+// Compact end-of-over TV recap card with ball pills, bowler figures, mini pitch-map & quick bowling actions
+export function miniOverPitchMap(dots = []) {
+  const pts = (dots || []).slice(-6).map((d) => {
+    const x = 32 + Math.max(-0.62, Math.min(0.62, d.x || 0)) * 38
+    const y = 6 + ((Math.max(1, Math.min(8.6, d.z || 5)) - 1) / 7.6) * 44
+    const col = d.wicket ? '#ff5a6a' : d.inPatch ? '#bfff3d' : d.runs >= 4 ? '#ffd166' : '#8fb7ff'
+    return '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="3.4" fill="' + col + '" stroke="#081325" stroke-width="0.9"/>'
+  }).join('')
+  return '<svg class="or-pmap" viewBox="0 0 64 56" width="52" height="46" aria-hidden="true">' +
+    '<rect x="10" y="3" width="44" height="50" rx="5" fill="rgba(195,169,126,0.22)" stroke="rgba(214,232,255,0.26)"/>' +
+    '<ellipse cx="38" cy="36" rx="9" ry="7" fill="rgba(255,209,102,0.18)" stroke="rgba(255,209,102,0.6)" stroke-dasharray="2 2"/>' +
+    pts + '</svg>'
+}
+export function overRecapCard({ overNum, scoreText, overRuns, overWkts, balls, bowlerName, bowlerStats, isBowling, pitchDots = [], onPatchCount = 0 }) {
   const pills = (balls || [])
     .slice(-6)
     .map((k) => {
@@ -263,10 +288,11 @@ export function overRecapCard({ overNum, scoreText, overRuns, overWkts, balls, b
   const fig = bowlerStats
     ? Math.floor(bowlerStats.balls / 6) + '.' + (bowlerStats.balls % 6) + '-' + bowlerStats.maidens + '-' + bowlerStats.runs + '-' + bowlerStats.wickets + ' · Econ ' + econ
     : ''
+  const feedback = pitchDots.length ? ' · ' + onPatchCount + '/' + Math.min(6, pitchDots.length) + ' ON PATCH' : ''
   return (
     '<div class="or-head"><span>END OF OVER ' + overNum + '</span><strong>' + scoreText + '</strong></div>' +
     '<div class="or-mid"><span class="or-sum">' + overRuns + ' run' + (overRuns === 1 ? '' : 's') + (overWkts ? ' · ' + overWkts + ' wkt' + (overWkts === 1 ? '' : 's') : '') + '</span><span class="or-balls">' + pills + '</span></div>' +
-    (bowlerName ? '<div class="or-bowler"><b>' + bowlerName + '</b><small>' + fig + '</small></div>' : '') +
+    '<div class="or-plan">' + (pitchDots.length ? miniOverPitchMap(pitchDots) : '') + (bowlerName ? '<div class="or-bowler"><b>' + bowlerName + '</b><small>' + fig + feedback + '</small></div>' : '') + '</div>' +
     (isBowling ? '<div class="or-actions"><button type="button" id="orBowl">Bowler (F)</button><button type="button" id="orField">Field (G)</button><button type="button" id="orOk" class="primary">Next</button></div>' : '')
   )
 }

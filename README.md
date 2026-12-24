@@ -51,6 +51,11 @@ See the [audit, implementation priorities and reference notes](docs/match-feel.m
 
 ## Gameplay Previews
 
+### 3D Golden Trophy Lift & Championship Presentation
+Winning a match, series, or tournament unlocks the live **3D Golden Trophy Lift** on a center-pitch podium surrounded by cheering teammates in match kits, with the broadcast **Player of the Match (POTM)** card, persistent **Trophy Cabinet**, and interactive **Full Match Highlights** reel.
+
+![3D Golden Trophy Lift and Presentation](docs/media/trophy-ceremony.gif)
+
 ### 8 Iconic World Cricket Stadium Replicas
 Select from **Lord's**, **MCG**, **Narendra Modi Stadium**, **Eden Gardens**, **Wankhede**, **SCG**, **Newlands**, and **Chinnaswamy** via the visual **Select Stadium** modal — each built with its own bespoke 3D landmarks, roof silhouette, floodlight style, boundary dimensions, and default pitch surface.
 
@@ -69,6 +74,11 @@ Both team captains and the match referee meet on the center pitch in full stadiu
 Updated **Batch A** broadcast visuals (olive/sage mowed turf, cracked pitch, red-striped stumps, and **bare-headed bowler with natural hair** while fielders wear caps and umpires wear sun hats). Teammates sprint inward to form a lively 3D huddle, the umpire raises the finger, and the dismissed batter walks off.
 
 ![Wicket Celebration Huddle](docs/media/wicket-celebration.gif)
+
+### Interactive Stumping, Rain VFX & Batter Stamina HUD
+Beating a charging batter triggers the **STUMP!** ring (or automatic **Third Umpire** stumping replay when batting) with tilted red-striped stumps, **humid drizzle streaks**, live **weather/wind pill**, and **dynamic batter stamina bar** right beside confidence.
+
+![Interactive Stumping and Weather VFX](docs/media/stumping.gif)
 
 ### Batting - Aligned 1:1 Arcs, Lofted SIX & Post-Swing Feedback
 Aligned ground hitting arc and top-right radar cone, Batch A turf and clean ball trail, crisp lofted **SIX**, post-swing timing needle linger, and 3D celebration without confetti.
@@ -92,7 +102,36 @@ Switch to **Whites** on the home screen for traditional kits, a cherry-red leath
 
 ## Feature Gallery
 
+### Finale Presentation Suite: Trophy Lift, POTM & Match Highlights
+| Broadcast Player of the Match Card | Full Match Highlights Reel |
+| :---: | :---: |
+| ![Player of the Match Card](docs/media/potm-card.jpg) | ![Full Match Highlights Reel](docs/media/highlights-reel.jpg) |
+
+| Compact My Stats & Persistent Trophy Cabinet | Championship Presentation Podium |
+| :---: | :---: |
+| ![Trophy Cabinet and Stats](docs/media/trophy-cabinet.jpg) | ![3D Trophy Ceremony Podium](docs/media/trophy-ceremony.jpg) |
+
+| Player Trait Matchups, Live Pressure Bar & Slatted Sightscreen | Pre-Match Team Walkout & Lineup Banner |
+| :---: | :---: |
+| ![Player Traits and Bowling Pressure Meter](docs/media/traits-pressure.jpg) | ![Match Day Walkout Banner](docs/media/walkout-banner.jpg) |
+
+| Rain Interruption · DLS Target Revision | Persistent Career Leaders & Trophy Cabinet |
+| :---: | :---: |
+| ![Rain Interruption DLS Card](docs/media/dls-rain.jpg) | ![Career Leaders and Trophy Cabinet](docs/media/career-leaders.jpg) |
+
 ### Tier 1 Combo: Crease Dive, Curved Bowling Arc & End-of-Over Recap
+| Mobile Portrait Lock (Landscape-Only) | Mobile Landscape Home (844x390, Zero Overflow) |
+| :---: | :---: |
+| ![Mobile Rotate Lock](docs/media/rotate-lock.jpg) | ![Mobile Landscape Play](docs/media/mobile-landscape.jpg) |
+
+| Classic 07 Names Mode (Parody / Guess-the-Player!) |
+| :---: |
+| ![Classic 07 Names Mode](docs/media/parody-names.jpg) |
+
+| League Table, NRR & Orange/Purple Cap |
+| :---: |
+| ![League Table and Caps](docs/media/league-table.jpg) |
+
 | Stadium Flyover, Weather & Wind HUD | Boundary Broadcast Card + Mini Shot Wheel |
 | :---: | :---: |
 | ![Stadium Flyover and Weather](docs/media/flyover-weather.jpg) | ![Boundary Mini Shot Wheel](docs/media/boundary-wheel.jpg) |
@@ -188,6 +227,19 @@ Open the **Multiplayer** tab on the home screen to play **Local 2P (Pass & Play)
 
 ## Key Features
 
+- **Player Traits, Bowling Pressure, Soundscapes & Pitch Realism:**
+  - **Player Traits & Matchup Badges ([src/traits.js](src/traits.js), [src/broadcast.js](src/broadcast.js)):** Deterministic cricket roles displayed right on the TV scorebug (`PP Enforcer`, `Finisher`, `Anchor`, `Spin Basher`, `Pace Hunter` vs `Yorker Spec.`, `Swing Master`, `Spin Wizard`, `Death Bowler`, `Enforcer`) with hover tooltips.
+  - **Live Field Pressure Bar ([src/cricket.js](src/cricket.js), [src/broadcast.js](src/broadcast.js)):** Dot-ball streaks and wickets build bowling pressure (`TIGHT`, `SQUEEZED`, `ON EDGE`) while boundaries and sixes break it.
+  - **Side-Aware Pitch Footmarks & Slatted Sightscreens ([src/scene.js](src/scene.js)):** Separate over-the-wicket and around-the-wicket footmark wear decals darken on the active bowling side, paired with louvered high-contrast sightscreens and Powerplay navy headers.
+  - **Dynamic Stadium Soundscapes ([src/audio.js](src/audio.js)):** Ambience filter tuning adjusts crowd character by ground archetype (heritage grounds vs loud cauldrons) and breezy/overcast weather.
+  - **DLS Rain Delay Event ([src/traits.js](src/traits.js), [src/main.js](src/main.js)):** Resource-curve target calculator (`dlsResourcePct`, `dlsParTarget`) wired to an interactive **Rain Interruption · DLS** dialog from the Pause menu during limited-overs chases (`Play Revised Chase` or `Wait Out Rain`).
+  - **Pre-Match Team Walkout, Career Leaders & Online Rematch ([src/awards.js](src/awards.js), [src/net.js](src/net.js), [src/main.js](src/main.js)):** Side-by-side Starting XI **Match Day Walkout** banner before the coin toss, persistent **Career Leaders** (`pp-career`) tracking cumulative player runs and wickets inside **My stats**, trait/pressure gameplay bonus hooks inside `contactModel()` and `computerShot()`, online 1v1 `toss_sync` + `rematch_req`/`rematch_ack` handshake, and `TOSS_CHECK`/`STUMP_CHECK` scenarios in `verify.cjs`.
+
+- **Finale Presentation Suite (Trophy Lift, POTM, Cabinet & Highlights):**
+  - **3D Golden Trophy Lift & Podium ([src/scene.js](src/scene.js), [src/main.js](src/main.js), [src/template.html](src/template.html)):** Dedicated center-pitch navy/gold podium with a sculpted 3D golden trophy cup, five cheering teammates in match kits, and celebratory presentation camera framed for the active stadium.
+  - **Player of the Match Card & Persistent Trophy Cabinet ([src/awards.js](src/awards.js), [src/main.js](src/main.js)):** Broadcast POTM winner card on both the presentation overlay and post-match scorecard, plus persistent silverware history saved in `pp-cabinet` and shown beneath a compact `.stats-grid` inside **My stats**.
+  - **Full Match Highlights Reel ([src/highlights.js](src/highlights.js), [src/main.js](src/main.js)):** Automatically records key match moments (boundaries, sixes, wickets, and milestones) and plays them back with timeline pills, bowler/batter matchup stats, distance/speed readouts, and `Prev` / `Next` / `Finish` / `Close` controls.
+
 - **Interactive Stumping & Authentic Headgear:**
   - **Stumping Option (`STUMP!` QTE) ([src/cricket.js](src/cricket.js), [src/main.js](src/main.js), [src/scene.js](src/scene.js), [src/commentary.js](src/commentary.js)):** CPU batters now step out and charge spinners (and occasionally good-length pace under chase pressure, never short balls). Beating a charging batter while bowling triggers a slow-motion **STUMP!** ring (`Click`, `S`, or `Space` in the green) to whip off the bails, tilt the target stumps, hold the batter visibly out of the crease, and launch the automatic Third Umpire replay — or miss/time out for a **MISSED STUMPING!** reprieve.
   - **Bare-Headed Bowler ([src/actors.js](src/actors.js), [src/scene.js](src/scene.js)):** Active bowlers run in bare-headed with natural dark hair while fielders wear caps, keepers wear helmets, and umpires wear sun hats.
@@ -252,13 +304,30 @@ Open the **Multiplayer** tab on the home screen to play **Local 2P (Pass & Play)
 
 Gamepads using the standard W3C mapping are also supported (left stick/D-pad to aim, `A` play, `LB + A` loft, `B` advance/run, `X` cancel, `Y` defend, `LT / RB / RT` deliveries, `Start` pause).
 
+## Roadmap Status
+
+### Completed
+- [x] **Core Feel & Timing:** Hit-stop, front/back foot + shot timing, Early/Good/Perfect/Late grades, Power modulation, keybind remapping, Purist mode, crease shuffle, 8 creative shots, 8-delivery arsenal, single curved `#bowl-arc` stride bowling, bowler-only Wicket Patch, interactive Catch & Stumping QTEs, manual throw-end targeting, manual crease dive, post-swing timing needle linger.
+- [x] **Rules, Modes & Flow:** 47 teams across 4 eras + Nets Practice, Confirm XI to Live 3D Captains Coin Toss, Batting/Bowling walkthroughs, Powerplay enforcement, DRS / Hawk-Eye / Third Umpire reviews, Super Overs, Local 2P & Online 1v1 Multiplayer, End-of-Over TV Recap Card, Classic 07 Names Mode, League Table + NRR + Orange/Purple Cap.
+- [x] **Broadcast Visuals & Finale:** 8 bespoke 3D stadium replicas + 4x2 visual picker, Batch A turf/pitch/stumps/cushions, bare-headed bowlers, 3D player celebrations (no confetti spam), dynamic weather/wind flags + `#weather-pill`, rain/drizzle streaks & pitch dust puffs, scrolling LED ribbons, ball aging/reverse-swing visual, pre-match flyover camera, inline mini shot wheel, slip-cordon reflex dips, batter stamina HUD, mini pitch-map feedback, umpire voice calls, mobile landscape-only lock.
+- [x] **Presentation Suite:** 3D Golden Trophy Lift & Podium, broadcast Player of the Match card, persistent Trophy Cabinet, Full Match Highlights Reel.
+- [x] **Matchup & Atmosphere Polish:** Per-player trait matchup badges, live bowling pressure meter, side-aware pitch footmark wear, louvered slatted sightscreens, dynamic stadium soundscapes, DLS resource-curve target helper.
+- [x] **In-Match Rain Delay Event:** Interactive **Rain Interruption · DLS** revision card in limited-overs chases using `dlsParTarget()`.
+- [x] **Pre-Match Team Walkout & Lineup Banner:** Skippable side-by-side Starting XIs (`Match Day Walkout`) before Toss / Ball 1.
+- [x] **Persistent Player Career Stats:** Cross-match cumulative batting and bowling totals (`pp-career`) shown as **Career Leaders** inside **My stats**.
+- [x] **Online 1v1 Rematch Flow & Full Toss Sync:** One-click `rematch_req` / `rematch_ack` handshake and synchronized `toss_sync` between host and guest.
+- [x] **Automated Browser Scenarios:** Dedicated `STUMP_CHECK` and `TOSS_CHECK` modes in `verify.cjs`.
+- [x] **Gameplay Bonus Hooks for Traits & Pressure:** Subtle timing/edge-chance multipliers directly inside `contactModel()` and `computerShot()` driven by `batterTrait()`, `bowlerTrait()`, and `s.pressure`.
+
+All planned roadmap items are complete!
+
 ## Scripts & Checks
 
 ```bash
 npm run build   # Builds multi-file dist/ + standalone Powerplay-International.html
 npm run dev     # Builds and serves dist/ at http://localhost:4173
 npm run mp      # Starts the WebSocket server for Online 1v1 multiplayer
-npm test        # Runs unit tests (77 passing checks)
+npm test        # Runs unit tests (92 passing checks)
 node verify.cjs # Runs deterministic end-to-end match verification in Chrome
 npm run preview # Runs a short real-time Chrome smoke test
 node verify.cjs # One-over match in installed Chrome, including graphics and replay
@@ -276,6 +345,9 @@ node verify.cjs # One-over match in installed Chrome, including graphics and rep
 ├── Powerplay-International.html # Standalone offline build
 ├── docs/media/                  # README screenshots and animated gameplay GIFs
 ├── src/
+│   ├── traits.js                # Player trait badges, pressure labels, and DLS helper
+│   ├── awards.js                # Trophy SVG, POTM card, and persistent Trophy Cabinet
+│   ├── highlights.js            # Key-moment recorder and Match Highlights reel HUD
 │   ├── feel.js                  # Hit-stop, stride rhythm, stroke phase, crowd bed
 │   ├── rig.js                   # Skinned GLB loader, AnimationMixer cross-fading, baked pavilion
 │   ├── director.js              # Camera director + DeliveryTape transform replay
@@ -299,6 +371,6 @@ node verify.cjs # One-over match in installed Chrome, including graphics and rep
 │   ├── tokens.css               # Unified design token layer
 │   ├── polish.css               # Broadcast UI polish, mode pill rail, Nets panel, walkthrough card
 │   └── template.html / *.css    # Layout shell and broadcast styling
-└── test*.mjs                    # Node unit tests (77 passing checks)
+└── test*.mjs                    # Node unit tests (92 passing checks)
 ```
 #

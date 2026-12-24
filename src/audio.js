@@ -1,8 +1,10 @@
 let ctx,
   bus,
   crowd,
+  crowdFilter,
   noise,
   bed = 0.042,
+  venueBedScale = 1,
   enabled = true
 
 export const muted = () => !enabled
@@ -30,6 +32,7 @@ export function unlock() {
   f.type = 'bandpass'
   f.frequency.value = 690
   f.Q.value = 0.65
+  crowdFilter = f
   crowd = ctx.createGain()
   crowd.gain.value = 0
   src.connect(f).connect(crowd).connect(bus)
@@ -37,8 +40,21 @@ export function unlock() {
 }
 
 export function setCrowdBed(level) {
-  bed = level
+  bed = Math.min(0.18, level * venueBedScale)
   ambience(bed)
+}
+
+// Per-stadium & weather ambience tuning (heritage polite hum vs cauldron roar).
+export function setSoundscape(venueId = 'lords', weatherId = 'clear') {
+  const heritage = venueId === 'lords' || venueId === 'newlands' || venueId === 'scg'
+  const cauldron = venueId === 'ahmedabad' || venueId === 'eden' || venueId === 'wankhede' || venueId === 'chinnaswamy'
+  const breezy = weatherId === 'breezy' || weatherId === 'overcast'
+  venueBedScale = cauldron ? 1.28 : heritage ? 0.78 : 1
+  if (!ctx || !crowdFilter) return
+  const freq = breezy ? 540 : heritage ? 820 : cauldron ? 610 : 690
+  const q = breezy ? 0.48 : heritage ? 0.92 : cauldron ? 0.52 : 0.65
+  crowdFilter.frequency.setTargetAtTime(freq, ctx.currentTime, 0.35)
+  crowdFilter.Q.setTargetAtTime(q, ctx.currentTime, 0.35)
 }
 
 // Reuse the existing audio layers. Thin edges have no willow body, thick

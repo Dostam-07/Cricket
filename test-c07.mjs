@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { batterTrait, bowlerTrait, pressureLabel, dlsParTarget } from './src/traits.js'
 import {
   venues,
   pitchTypes,
@@ -22,7 +23,11 @@ import {
   innings,
   record,
 } from './src/cricket.js'
-import { manhattanChart, wormChart, hawkEyeBadge, wagonWheel, miniShotWheel, confLabel, staminaLabel, throwInset } from './src/broadcast.js'
+import { manhattanChart, wormChart, hawkEyeBadge, wagonWheel, miniShotWheel, miniOverPitchMap, overRecapCard, confLabel, staminaLabel, throwInset } from './src/broadcast.js'
+import { newLeague, recordLeagueMatch, standings, orangeCap, purpleCap, leagueHtml } from './src/league.js'
+import { parodyName, parodyPlayers } from './src/parody.js'
+import { newCabinet, recordTrophy, potmCardHtml, cabinetHtml } from './src/awards.js'
+import { newHighlights, recordHighlight, highlightsHudHtml } from './src/highlights.js'
 import { settle } from './src/running.js'
 import { shotFor } from './src/director.js'
 import { batCameras, bowlCameras, getCamPreset, defaultCamPrefs } from './src/cameras.js'
@@ -441,4 +446,113 @@ test('dynamic weather, wind, ball aging reverse swing, batter stamina, and miniS
   record(st, { runs: 2, angle: 0.4, quality: 0.7 })
   assert.ok(st.batters[st.striker].stamina < 1)
   assert.match(miniShotWheel(0.5, 6, -1), /<svg/)
+})
+
+test('league table, NRR, Orange/Purple Cap leaders, and over pitch-map feedback work', () => {
+  const ta = { id: 'a', name: 'Alpha', code: 'ALP', flag: 'A', players: ['A1', 'A2', 'A3'] }
+  const tb = { id: 'b', name: 'Bravo', code: 'BRV', flag: 'B', players: ['B1', 'B2', 'B3'] }
+  const lg = newLeague('Test Era', [ta, tb])
+  const ia = { side: 0, score: 40, wickets: 1, balls: 12, batters: [{ runs: 28, balls: 8, out: '' }, { runs: 12, balls: 4, out: 'Bowled' }], bowling: [{ wickets: 2, runs: 18, balls: 12 }] }
+  const ib = { side: 1, score: 22, wickets: 2, balls: 12, batters: [{ runs: 14, balls: 7, out: 'Caught' }, { runs: 8, balls: 5, out: 'Bowled' }], bowling: [{ wickets: 1, runs: 25, balls: 12 }] }
+  recordLeagueMatch(lg, [ia, ib], (i) => (i === 0 ? ta : tb), 12)
+  const st = standings(lg)
+  assert.equal(st[0].id, 'a')
+  assert.equal(st[0].pts, 2)
+  assert.ok(st[0].nrr > 0)
+  assert.equal(orangeCap(lg)[0].name, 'A1')
+  assert.equal(purpleCap(lg)[0].name, 'B1')
+  assert.match(leagueHtml(lg), /Orange Cap/)
+  assert.match(leagueHtml(lg), /Purple Cap/)
+
+  assert.match(miniOverPitchMap([{ x: 0.2, z: 5.5, inPatch: true, runs: 0 }]), /<svg/)
+  const recap = overRecapCard({
+    overNum: 1, scoreText: 'ALP 10/0', overRuns: 10, overWkts: 0, balls: [1, 4, 0, 1, 4, 0],
+    bowlerName: 'B1', bowlerStats: { balls: 6, maidens: 0, runs: 10, wickets: 0 },
+    isBowling: true, pitchDots: [{ x: 0.2, z: 5.5, inPatch: true }], onPatchCount: 1,
+  })
+  assert.match(recap, /1\/1 ON PATCH/)
+})
+
+test('Classic 07 parody names spoof legends and transform any player cleanly', () => {
+  assert.equal(parodyName('Tendulkar'), 'Tendehar')
+  assert.equal(parodyName('Sehwag'), 'Seway')
+  assert.equal(parodyName('Dhoni'), 'Dhenier')
+  assert.equal(parodyName('Dravid'), 'Dravia')
+  assert.equal(parodyName('Kohli'), 'Koli')
+  assert.equal(parodyName('Ponting'), 'Punting')
+  assert.equal(parodyName('S. Tendulkar'), 'S. Tendehar')
+  assert.notEqual(parodyName('G. Gambhir'), 'G. Gambhir')
+  assert.deepEqual(parodyPlayers(['Tendulkar', 'Sehwag'], true), ['Tendehar', 'Seway'])
+  assert.deepEqual(parodyPlayers(['Tendulkar', 'Sehwag'], false), ['Tendulkar', 'Sehwag'])
+})
+
+test('POTM broadcast card, Trophy Cabinet, and Full Match Highlights Reel work', () => {
+  const cab = newCabinet()
+  recordTrophy(cab, { era: 'IPL', trophy: 'IPL Cup', teamName: 'India', potmName: 'Koli', margin: 'by 12 runs' })
+  assert.equal(cab.trophies.length, 1)
+  assert.equal(cab.potmCount, 1)
+  assert.match(potmCardHtml({ name: 'Koli', runs: 64, balls: 28, wickets: 1, conceded: 12 }, { name: 'India', flag: 'I' }, 'IPL Cup'), /MATCH-WINNING KNOCK/)
+  assert.match(cabinetHtml(cab), /TROPHY CABINET/)
+
+  const hl = newHighlights()
+  recordHighlight(hl, { res: { runs: 0, out: '' }, over: '0.1', score: '0/0' })
+  recordHighlight(hl, { res: { runs: 6, angle: 0.2, distance: 92, exitSpeed: 145 }, over: '0.2', score: '6/0', batter: 'Seway', bowler: 'Stark', headline: 'SIX!', line: 'Huge!' })
+  recordHighlight(hl, { res: { runs: 0, out: 'Bowled' }, over: '0.3', score: '6/1', batter: 'Seway', bowler: 'Stark', headline: 'BOWLED!', line: 'Timber!' })
+  assert.equal(hl.length, 2)
+  assert.match(highlightsHudHtml(hl, 0), /MATCH HIGHLIGHTS/)
+  assert.match(highlightsHudHtml(hl, 0), /0\.2 6/)
+  assert.match(highlightsHudHtml(hl, 0), /0\.3 W/)
+})
+
+test('player traits, bowling pressure streak, side-aware wear, and DLS helper work', () => {
+  assert.equal(batterTrait('MS Dhoni', 6).label, 'Finisher')
+  assert.equal(batterTrait('V. Sehwag', 0).label, 'PP Enforcer')
+  assert.equal(batterTrait('V. Kohli', 2).label, 'Anchor')
+  assert.equal(bowlerTrait('J. Bumrah', 'pf').label, 'Yorker Spec.')
+  assert.equal(bowlerTrait('J. Anderson', 'pf').label, 'Swing Master')
+  assert.equal(bowlerTrait('R. Ashwin', 'ob').label, 'Spin Wizard')
+
+  const s = innings(0)
+  s.bowler = 0
+  record(s, { runs: 0, out: '', around: false })
+  record(s, { runs: 0, out: '', around: false })
+  assert.equal(s.dotStreak, 2)
+  assert.ok(s.pressure >= 25 && pressureLabel(s.pressure) === 'TIGHT')
+  assert.ok(s.wearOver > s.wearAround, 'over-the-wicket balls wear the over side first')
+  record(s, { runs: 0, out: '', around: true })
+  assert.ok(s.wearAround > 0, 'around-the-wicket balls wear the around side')
+  record(s, { runs: 6, out: '', around: false })
+  assert.equal(s.dotStreak, 0)
+  assert.ok(s.pressure < 25, 'a six breaks bowling pressure')
+
+  // Rain-shortened target scales down sensibly when fewer overs remain
+  const full = dlsParTarget(180, 120, 120, 0)
+  const shortened = dlsParTarget(180, 120, 60, 0)
+  assert.equal(full, 181)
+  assert.ok(shortened > 60 && shortened < full, 'DLS shortened target sits reasonably below full total')
+})
+
+test('persistent career leaderboard and trait/pressure bonuses integrate cleanly', async () => {
+  const { newCareer, recordCareerMatch, careerHtml } = await import('./src/awards.js')
+  const { contactModel } = await import('./src/cricket.js')
+  const car = newCareer()
+  const inn0 = innings(0)
+  inn0.batters[0].runs = 42
+  inn0.batters[0].balls = 20
+  inn0.bowling[0].balls = 12
+  inn0.bowling[0].runs = 14
+  inn0.bowling[0].wickets = 2
+  const teamsMock = [{ code: 'IND', players: ['V. Sehwag', 'S. Tendulkar'] }, { code: 'AUS', players: ['M. Starc', 'P. Cummins'] }]
+  recordCareerMatch(car, [inn0], (i) => teamsMock[i] || teamsMock[0])
+  assert.equal(car.players['V. Sehwag'].runs, 42)
+  assert.equal(car.players['M. Starc'].wickets, 2)
+  assert.match(careerHtml(car), /CAREER LEADERS/)
+  assert.match(careerHtml(car), /V\. Sehwag/)
+  assert.match(careerHtml(car), /M\. Starc/)
+
+  const baseBall = { at: [0, 0.45, 8.84], bounce: 5.5, spin: false, conf: 0.5, batter: { name: 'V. Kohli', role: 'bat', hand: 'R' }, bowler: { name: 'M. Starc', style: 'pf' } }
+  const shot = { t: 0.94, type: 0, angle: 0, foot: 'front' }
+  const lowP = contactModel({ ...baseBall, pressure: 0 }, shot, 1)
+  const highP = contactModel({ ...baseBall, pressure: 95 }, shot, 1)
+  assert.ok(lowP.quality >= highP.quality, 'high bowling pressure modestly tightens contact quality')
 })

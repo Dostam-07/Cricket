@@ -13,6 +13,7 @@ import {teams,selectionScreen,orderTeam,bowlOrder,isPace,bowlingNames,roles} fro
 import {pollPads} from './pad.js'
 import { icon } from './data.js'
 import { venueSilhouette } from './stadiums.js'
+import { parodyName, parodyPlayers } from './parody.js'
 import {
   delivery,
   computerShot,
@@ -55,12 +56,16 @@ import {
   overText,
 } from './cricket.js'
 import { describe, buildUp, milestone, announceToss, announceBreak, announceResult } from './commentary.js'
-import { initVoice, speak, stopSpeech, toggleVoice, setVoiceEnabled, voiceEnabled } from './voice.js'
+import { initVoice, speak, stopSpeech, toggleVoice, setVoiceEnabled, voiceEnabled, umpireCall } from './voice.js'
+import { newLeague, recordLeagueMatch, leagueHtml } from './league.js'
+import { potmCardHtml, recordTrophy, cabinetHtml, newCabinet, newCareer, recordCareerMatch, careerHtml } from './awards.js'
+import { dlsParTarget } from './traits.js'
+import { newHighlights, recordHighlight, highlightsHudHtml } from './highlights.js'
 import { net, defaultWsUrl } from './net.js'
 import { simulateMatch } from './simulation.js'
 import { makeScene } from './scene.js'
 import { graphicsModes, graphicsPolicy } from './graphics.js'
-import { unlock, toggle, muted, ambience, fx, setCrowdBed, contactMix } from './audio.js'
+import { unlock, toggle, muted, ambience, fx, setCrowdBed, setSoundscape, contactMix } from './audio.js'
 const $ = (id) => document.getElementById(id),
   show = (id, yes) => ($(id).hidden = !yes)
 const home = $('home'),
@@ -147,11 +152,21 @@ if (
   fieldPresets.Custom = savedField.map((p) => [...p])
   if (!fieldNames.includes('Custom')) fieldNames.push('Custom')
 }
+let parodyNames = read('parody', false)
 const team = (i) => {
   const t = teams[side[i]]
-  return whites
-    ? { ...t, whites: true, kit: 0xfff9e9, pants: 0xede9df, accent: t.helmet, print: '#1e3152' }
+  const players = parodyPlayers(t.players, parodyNames)
+  const base = parodyNames
+    ? {
+        ...t,
+        players,
+        xi: t.xi.map((p, idx) => ({ ...p, name: players[idx] || parodyName(p.name) })),
+        squad: t.squad.map((p) => ({ ...p, name: parodyName(p.name), realName: p.name })),
+      }
     : t
+  return whites
+    ? { ...base, whites: true, kit: 0xfff9e9, pants: 0xede9df, accent: t.helmet, print: '#1e3152' }
+    : base
 }
 game.insertAdjacentHTML(
   'beforeend',
@@ -286,6 +301,9 @@ function venue() {
     '"></i>' +
     (whites ? 'Whites' : 'Colours') +
     icon('next') +
+    '</button><span class="sep"></span><button id="parodyBtn" title="Toggle classic misspelled EA Cricket 07 player names">' +
+    (parodyNames ? 'Classic 07 Names' : 'Real Names') +
+    icon('next') +
     '</button>'
   $('venueBtn').onclick = openStadiumPicker
   $('pitchBtn').onclick = () => {
@@ -297,6 +315,17 @@ function venue() {
     whites = !whites
     save('whites', whites)
     venue()
+  }
+  $('parodyBtn').onclick = () => {
+    parodyNames = !parodyNames
+    save('parody', parodyNames)
+    venue()
+    teamsUI()
+    if (g) {
+      scene?.roster(team(s.side), team(1 - s.side), s)
+      board()
+    }
+    popup(parodyNames ? 'CLASSIC 07 NAMES ON' : 'REAL NAMES ON', 'small')
   }
   $('light').onclick = () => {
     light = (light + 1) % 3
@@ -342,11 +371,25 @@ for (const id of ['full', 'sound', 'pause', 'camBtn']) $(id).innerHTML = icon(id
 $('full').onclick = async () => {
   try {
     if (document.fullscreenElement) await document.exitFullscreen()
-    else await document.documentElement.requestFullscreen()
+    else {
+      await document.documentElement.requestFullscreen()
+      // Lock mobile devices cleanly into landscape mode when entering fullscreen
+      await screen.orientation?.lock?.('landscape').catch?.(() => {})
+    }
   } catch {
     modal('Fullscreen', '<p>Use your browser’s fullscreen command to expand the game.</p>')
   }
 }
+// Pause active gameplay automatically if a mobile player rotates back to portrait
+const portraitQuery = window.matchMedia?.('(orientation: portrait) and (max-width: 900px)')
+const syncOrientationPause = () => {
+  if (portraitQuery?.matches && g && !paused && !tossScene && mpMode !== 'online') {
+    paused = true
+    modal('Paused — Rotate to Landscape', '<p>Turn your device sideways to resume the match in landscape mode.</p><div class="fieldbar"><button id="resumeBtn" class="primary">Resume</button></div>')
+    if ($('resumeBtn')) $('resumeBtn').onclick = () => { paused = false; close() }
+  }
+}
+portraitQuery?.addEventListener?.('change', syncOrientationPause)
 function sound() {
   toggle()
   if (muted()) stopSpeech()
@@ -420,13 +463,117 @@ overlay.onclick = (e) => {
   if (e.target === overlay) onClose?.()
 }
 const row = (a, b) => '<div class="row"><span>' + a + '</span><strong>' + b + '</strong></div>'
+function getLeague() {
+  const era = teams[side[0]]?.category || 'IPL'
+  const key = 'league-' + era.replace(/\s+/g, '-').toLowerCase()
+  const pool = teams.filter((t) => t.category === era)
+  let lg = read(key, null)
+  if (!lg || !lg.rows || Object.keys(lg.rows).length !== pool.length) {
+    lg = newLeague(era, pool)
+  }
+  return { lg, key, pool }
+}
+function openLeague() {
+  const { lg, key, pool } = getLeague()
+  modal('League Table & Caps', leagueHtml(lg))
+  if ($('lgSimRound')) $('lgSimRound').onclick = () => {
+    const shuffled = pool.slice().sort(() => Math.random() - 0.5)
+    const lim = Math.max(12, Number($('overs')?.value || 5) * 6)
+    for (let i = 0; i + 1 < shuffled.length; i += 2) {
+      const a = shuffled[i], b = shuffled[i + 1]
+      const sim = simulateMatch(a, b, Number.isFinite(lim) ? lim : 30, level)
+      const inningsPair = sim.first && sim.second ? [sim.first, sim.second] : []
+      if (inningsPair.length === 2) {
+        recordLeagueMatch(lg, inningsPair, (sIdx) => (sIdx === 0 ? a : b), Number.isFinite(lim) ? lim : 30)
+      }
+    }
+    save(key, lg)
+    openLeague()
+  }
+  if ($('lgReset')) $('lgReset').onclick = () => {
+    save(key, newLeague(lg.era, pool))
+    openLeague()
+  }
+}
+if ($('leagueTab')) $('leagueTab').onclick = openLeague
+let cabinet = read('cabinet', newCabinet())
+let career = read('career', newCareer())
+let highlights = newHighlights()
+let ceremonyScene = null
+let hlState = null
+function clearCeremony() {
+  ceremonyScene = null
+  scene?.setCeremony(null)
+  game.classList.remove('ceremony-mode')
+  show('ceremony-hud', false)
+}
+function clearHighlights() {
+  hlState = null
+  game.classList.remove('highlights-mode')
+  show('highlights-hud', false)
+}
+function openCeremony(winnerTeam, hero, trophyName, onBack) {
+  if (!scene) return
+  close()
+  clearHighlights()
+  clearToss()
+  home.hidden = true
+  game.hidden = false
+  game.classList.add('ceremony-mode')
+  ceremonyScene = { winnerTeam, hero, trophyName, clock: 0, onBack }
+  scene.setCeremony(ceremonyScene)
+  const el = $('ceremony-hud')
+  if (el) {
+    el.innerHTML =
+      '<div class="cer-head"><span>CHAMPIONSHIP PRESENTATION</span><span>' + trophyName.toUpperCase() + '</span></div>' +
+      potmCardHtml(hero, winnerTeam, trophyName) +
+      '<div class="cer-actions">' +
+      (highlights.length ? '<button type="button" id="cerHl" class="secondary">Watch Highlights (' + highlights.length + ')</button>' : '') +
+      '<button type="button" id="cerBack" class="primary">Continue</button>' +
+      '</div>'
+    if ($('cerHl')) $('cerHl').onclick = () => { clearCeremony(); openHighlights(onBack) }
+    $('cerBack').onclick = () => { clearCeremony(); onBack?.() }
+    el.hidden = false
+  }
+  scene.draw(null)
+}
+function renderHighlightsHud() {
+  const el = $('highlights-hud')
+  if (!el || !hlState) return
+  const cur = highlights[hlState.idx]
+  const mw = cur && cur.runs >= 4 ? miniShotWheel(cur.angle, cur.runs, cur.mirror) : ''
+  el.innerHTML = highlightsHudHtml(highlights, hlState.idx, mw)
+  el.querySelectorAll('[data-hl-idx]').forEach((b) => {
+    b.onclick = () => { hlState.idx = +b.dataset.hlIdx; renderHighlightsHud() }
+  })
+  if ($('hlPrev')) $('hlPrev').onclick = () => { hlState.idx = Math.max(0, hlState.idx - 1); renderHighlightsHud() }
+  if ($('hlNext')) $('hlNext').onclick = () => {
+    if (hlState.idx < highlights.length - 1) { hlState.idx++; renderHighlightsHud() }
+    else { const cb = hlState.onBack; clearHighlights(); cb?.() }
+  }
+  if ($('hlClose')) $('hlClose').onclick = () => { const cb = hlState.onBack; clearHighlights(); cb?.() }
+  el.hidden = false
+}
+function openHighlights(onBack) {
+  if (!highlights.length) return
+  close()
+  clearCeremony()
+  home.hidden = true
+  game.hidden = false
+  game.classList.add('highlights-mode')
+  hlState = { idx: 0, onBack }
+  renderHighlightsHud()
+}
 $('statsTab').onclick = () =>
   modal(
     'My stats',
-    '<p>Completed matches on this device</p>' +
-      ['Matches played', 'Wins', 'Runs scored', 'Fours', 'Sixes', 'Wickets taken', 'Highest team score']
-        .map((k, i) => row(k, Object.values(stats)[i]))
-        .join(''),
+    '<div class="stats-grid">' +
+      ['Matches', 'Wins', 'Runs', 'Fours', 'Sixes', 'Wickets', 'High score']
+        .map((k, i) => '<div class="stat-tile"><small>' + k + '</small><strong>' + Object.values(stats)[i] + '</strong></div>')
+        .join('') +
+      '</div>' +
+      cabinetHtml(cabinet) +
+      careerHtml(career),
   )
 function help(back = close) {
   modal(
@@ -652,6 +799,8 @@ net.on('delivery', (pkt) => {
       pitchType: pitchId,
       boundary: (venues[venueIdx] || venues[0]).radius,
       wear: s.wear || 0,
+    wearOver: s.wearOver || 0,
+    wearAround: s.wearAround || 0,
       stamina: s.bowling?.[s.bowler]?.stamina ?? 1,
       freeHit: !!s.freeHit,
     })
@@ -678,6 +827,41 @@ net.on('field', (pkt) => {
 })
 net.on('next_ball', () => {
   if (mpMode === 'online' && g && g.phase === 'result') next(true)
+})
+net.on('toss_sync', (pkt) => {
+  if (mpMode !== 'online' || !tossScene) return
+  tossScene.call = pkt.call || 'HEADS'
+  tossScene.face = pkt.face || 'HEADS'
+  tossScene.winner = Number(pkt.winner) ? 1 : 0
+  tossScene.cpuBat = !!pkt.cpuBat
+  tossScene.stage = 'flip'
+  tossScene.t = 0
+  renderTossHud()
+})
+net.on('rematch_req', () => {
+  if (mpMode !== 'online') return
+  modal(
+    'Rematch request',
+    '<p>Your opponent wants a rematch with the same teams.</p><div class="fieldbar"><button id="rmAccept" class="primary">Accept rematch</button><button id="rmDecline" class="secondary">Decline</button></div>',
+  )
+  $('rmAccept').onclick = () => {
+    net.sendRematchAck(true)
+    close()
+    begin()
+  }
+  $('rmDecline').onclick = () => {
+    net.sendRematchAck(false)
+    close()
+  }
+})
+net.on('rematch_ack', (pkt) => {
+  if (mpMode !== 'online') return
+  if (pkt.accept) {
+    close()
+    begin()
+  } else {
+    popup('Opponent declined rematch')
+  }
 })
 net.on('peer_left', () => {
   if (mpMode === 'online') {
@@ -739,6 +923,7 @@ function begin() {
   scene.lighting(light)
   scene.setVenue((venues[venueIdx] || venues[0]).id, pitchId)
   match = []
+  highlights = newHighlights()
   const opening = practice ? (netsRole || 'bat') : (openingChoice || 'bat')
   openingChoice = null
   if (typeof clearToss === 'function' && tossScene) clearToss()
@@ -752,8 +937,9 @@ function lineup(t, label) {
       .slice(0, 11)
       .map((i, k) => {
         const p = t.squad[i]
+        const tip = p.realName ? ' title="Real player: ' + p.realName + '"' : ''
         return (
-          '<li><b>' + (k + 1) + '</b> ' + p.name + (p.name === t.captain ? ' <em>(c)</em>' : '') +
+          '<li' + tip + '><b>' + (k + 1) + '</b> ' + p.name + ((p.realName || p.name) === t.captain ? ' <em>(c)</em>' : '') +
           '<small>' + roles[p.role] + (p.style !== '-' ? ' · ' + bowlingNames[p.style] : '') + '</small></li>'
         )
       })
@@ -816,6 +1002,8 @@ function renderTossHud() {
     $('tossTails').onclick = () => flipToss('TAILS')
     $('tossBack').onclick = () => {
       clearToss()
+  clearCeremony()
+  clearHighlights()
   show('weather-pill', false)
       game.hidden = true
       home.hidden = false
@@ -832,6 +1020,8 @@ function renderTossHud() {
       openingChoice = 'bat'
       say(announceToss({ venue: venueName, winner: me.name, decision: 'bat', battingTeam: me.name }), { mood: 'build', force: true })
       clearToss()
+  clearCeremony()
+  clearHighlights()
   show('weather-pill', false)
       begin()
     }
@@ -839,6 +1029,8 @@ function renderTossHud() {
       openingChoice = 'bowl'
       say(announceToss({ venue: venueName, winner: me.name, decision: 'bowl', battingTeam: them.name }), { mood: 'build', force: true })
       clearToss()
+  clearCeremony()
+  clearHighlights()
   show('weather-pill', false)
       begin()
     }
@@ -850,6 +1042,8 @@ function renderTossHud() {
       openingChoice = cpuBat ? 'bowl' : 'bat'
       say(announceToss({ venue: venueName, winner: them.name, decision: cpuBat ? 'bat' : 'bowl', battingTeam: cpuBat ? them.name : me.name }), { mood: 'build', force: true })
       clearToss()
+  clearCeremony()
+  clearHighlights()
   show('weather-pill', false)
       begin()
     }
@@ -865,6 +1059,9 @@ function flipToss(calledFace) {
   tossScene.cpuBat = coin() < 0.5
   tossScene.stage = 'flip'
   tossScene.t = 0
+  if (mpMode === 'online') {
+    net.sendTossSync({ call: calledFace, face: tossScene.face, winner: tossScene.winner, cpuBat: tossScene.cpuBat })
+  }
   fx('button', 0.9)
   renderTossHud()
 }
@@ -905,6 +1102,57 @@ function showToss() {
   renderTossHud()
   scene.draw(null)
 }
+function showWalkout(nextFn) {
+  const me = team(0), them = team(1)
+  const vn = venues[venueIdx] || venues[0]
+  const w = weathers[matchWeather?.id] || weathers.clear
+  const rowList = (t) =>
+    t.players.slice(0, 11).map((n, i) => '<li><span>' + (i + 1) + '</span><b>' + n + '</b></li>').join('')
+  modal(
+    'Match Day Walkout',
+    '<div class="walkout-banner">' +
+      '<div class="wo-meta">' + vn.name.toUpperCase() + ' · ' + w.label.toUpperCase() + ' · ' + (pitchTypes[pitchId]?.label || 'Normal').toUpperCase() + ' PITCH</div>' +
+      '<div class="wo-teams">' +
+      '<div class="wo-side"><div class="wo-head">' + me.flag + ' <strong>' + me.name + '</strong></div><ol class="wo-xi">' + rowList(me) + '</ol></div>' +
+      '<div class="wo-vs">VS</div>' +
+      '<div class="wo-side"><div class="wo-head">' + them.flag + ' <strong>' + them.name + '</strong></div><ol class="wo-xi">' + rowList(them) + '</ol></div>' +
+      '</div>' +
+      '<div class="fieldbar"><button id="woGo" class="primary">Continue to Toss →</button></div>' +
+      '</div>',
+    nextFn,
+  )
+  $('woGo').onclick = nextFn
+}
+function openRainDelay(reopen) {
+  if (!g || practice || test || match.length < 2) return
+  const ballsLeft = Math.max(6, limit - s.balls)
+  const reducedLeft = Math.max(6, Math.floor(ballsLeft * 0.6 / 6) * 6)
+  const reducedLimit = s.balls + reducedLeft
+  const revTarget = dlsParTarget(match[0].score, limit, reducedLimit, s.wickets)
+  modal(
+    'Rain Interruption · DLS',
+    '<div class="dls-card">' +
+      '<div class="dls-meta">WEATHER: ' + (weathers[matchWeather?.id]?.label || 'Overcast').toUpperCase() + ' · ' + (venues[venueIdx]?.name || '').toUpperCase() + '</div>' +
+      '<p>Heavy showers are passing over the ground. Adjust the chase with a Duckworth-Lewis-Stern par revision or wait out the delay.</p>' +
+      '<div class="dls-grid">' +
+      '<div class="stat-tile"><small>ORIGINAL</small><strong>' + target + ' (' + (limit / 6) + ' ov)</strong></div>' +
+      '<div class="stat-tile"><small>REVISED DLS</small><strong class="dls-hi">' + revTarget + ' (' + (reducedLimit / 6) + ' ov)</strong></div>' +
+      '</div>' +
+      '<div class="fieldbar"><button id="dlsApply" class="primary">Play Revised Chase</button><button id="dlsSkip" class="secondary">Wait Out Rain</button></div>' +
+      '</div>',
+    reopen,
+  )
+  $('dlsApply').onclick = () => {
+    limit = reducedLimit
+    target = revTarget
+    board()
+    close()
+    paused = false
+    updateCrowd()
+    popup('DLS TARGET: ' + target + ' OFF ' + (limit / 6) + ' OV')
+  }
+  $('dlsSkip').onclick = reopen
+}
 function preMatch(keepBracket = false) {
   unlock()
   if (!keepBracket) {
@@ -928,7 +1176,7 @@ function preMatch(keepBracket = false) {
       '<div class="fieldbar"><button id="pmEditXi" class="secondary">Edit XI</button><button id="pmToss" class="primary">Proceed to Toss →</button></div>',
   )
   $('pmEditXi').onclick = () => selectionScreen(teams[side[0]], modal, () => preMatch(true), save)
-  $('pmToss').onclick = showToss
+  $('pmToss').onclick = () => showWalkout(showToss)
 }
 function newCup() {
   const pool = teams
@@ -1069,6 +1317,7 @@ function startInnings(i) {
     const vn = venues[venueIdx] || venues[0]
     matchWeather = rollWeather(vn.id)
     scene?.setWeather(matchWeather.id, matchWeather)
+    setSoundscape(vn.id, matchWeather.id)
   }
   if (test) target = match.length === 3 ? testTotal(1 - i) - testTotal(i) + 1 : 0
   else target = match.length ? match[0].score + 1 : 0
@@ -1215,6 +1464,8 @@ function showOverRecap() {
   const opp = team(1 - s.side)
   const prevIdx = s.previousBowler ?? s.bowler
   const prevStats = s.bowling?.[prevIdx]
+  const pitchDots = (s.pitch || []).slice(-6)
+  const onPatchCount = pitchDots.filter((d) => d.inPatch).length
   el.innerHTML = overRecapCard({
     overNum,
     scoreText: team(s.side).code + ' ' + s.score + '/' + s.wickets,
@@ -1224,6 +1475,8 @@ function showOverRecap() {
     bowlerName: opp.players[prevIdx],
     bowlerStats: prevStats,
     isBowling: !g?.batting,
+    pitchDots,
+    onPatchCount,
   })
   el.hidden = false
   show('conditions', false)
@@ -1333,6 +1586,8 @@ function ready() {
     ballAge: ballAgeRatio(),
     flyover: s.balls === 0 && !practice && !wt && match.length === 1 ? 2.6 : 0,
     wear: s.wear || 0,
+    wearOver: s.wearOver || 0,
+    wearAround: s.wearAround || 0,
     milestone: 0,
     jumboText: (venues[venueIdx] || venues[0]).name.toUpperCase() + '|' + team(s.side).code + ' ' + s.score + '/' + s.wickets + '|' + overText(s.balls) + ' OV · ' + (pitchTypes[pitchId]?.label || 'Normal').toUpperCase(),
     camera: s.side === 0 ? camPrefs.batCam : camPrefs.bowlCam,
@@ -1734,6 +1989,8 @@ function bowl(params){
     ballAge: ballAgeRatio(),
     boundary: (venues[venueIdx] || venues[0]).radius,
     wear: s.wear || 0,
+    wearOver: s.wearOver || 0,
+    wearAround: s.wearAround || 0,
     stamina: s.bowling?.[s.bowler]?.stamina ?? 1,
     freeHit: !!s.freeHit,
   })
@@ -2123,8 +2380,8 @@ function result() {
     wt.trialsLeft = Math.max(0, wt.trialsLeft - 1)
     if (wt.step < wtGuides[wt.role].length - 1) wt.step = wtGuides[wt.role].length - 1
   } else if (!g.replay) {
-    s.pitch.push({ x: g.delivery.x, z: g.delivery.bounce, wide: !!r.wide, wicket: !!r.out, runs: r.runs || 0 })
-    if (!practice || !r.out) record(s, r)
+    s.pitch.push({ x: g.delivery.x, z: g.delivery.bounce, wide: !!r.wide, wicket: !!r.out, runs: r.runs || 0, inPatch: !!g.delivery.inPatch })
+    if (!practice || !r.out) record(s, { ...r, around: !!g.around })
     board()
   }
   const after = batterObj.runs
@@ -2147,6 +2404,8 @@ function result() {
   // Player celebrations run in 3D on the field (huddles, bat raises, fist pumps) without screen confetti spam.
   if ($('hawkeye-slot')) $('hawkeye-slot').innerHTML = ''
   g.wear = s.wear || 0
+  g.wearOver = s.wearOver || 0
+  g.wearAround = s.wearAround || 0
   g.replay = false
   if (!r.extended) g.post = r.duration
   updateMpBadge()
@@ -2159,6 +2418,18 @@ function result() {
     : hitMilestone
       ? '<span class="milestone-badge">' + (hitMilestone >= 100 ? 'CENTURY · 100' : 'HALF-CENTURY · 50') + '</span><br>'
       : ''
+  if (!isTrial && !g.replay && !practice && r) {
+    recordHighlight(highlights, {
+      res: r,
+      milestone: hitMilestone,
+      over: overText(s.balls),
+      score: s.score + '/' + s.wickets,
+      batter: batterName,
+      bowler: bowlerName,
+      headline: hitMilestone ? (hitMilestone >= 100 ? 'CENTURY!' : 'FIFTY!') : c.headline,
+      line,
+    })
+  }
   const wheelHtml = r.runs >= 4 && r.angle !== undefined ? miniShotWheel(r.angle, r.runs, camFacing()) : ''
   $('event').innerHTML =
     '<div class="' + kind + (wheelHtml ? ' event-flex' : '') + '">' + wheelHtml + '<div>' + msBadge + '<b class="display">' +
@@ -2364,6 +2635,15 @@ function next(fromNet = false) {
       stats.fours += own.history.filter((x) => x === 4).length
       stats.sixes += own.history.filter((x) => x === 6).length
       save('stats', stats)
+      if (!practice && !test && match.length >= 2) {
+        const { lg, key } = getLeague()
+        recordLeagueMatch(lg, match.slice(0, 2), team, s.regulationLimit ?? limit)
+        save(key, lg)
+      }
+      if (!practice) {
+        career = recordCareerMatch(career, match, team)
+        save('career', career)
+      }
     }
     if (won) {
       fx('win')
@@ -2390,7 +2670,14 @@ function next(fromNet = false) {
     const scorecard = card()
     let extra = ''
     let nextLabel = 'Rematch'
-    let nextAction = begin
+    let nextAction = () => {
+      if (mpMode === 'online') {
+        net.sendRematchReq({ side })
+        popup('Rematch request sent...')
+        return
+      }
+      begin()
+    }
     if (tour) {
       if (tour.stage === 'semi') {
         if (won) {
@@ -2435,20 +2722,42 @@ function next(fromNet = false) {
       nextLabel = sr.label
       nextAction = sr.action
     }
-    modal(
-      title,
-      '<p>' + matchLine + '</p>' +
-        extra +
-        (hero
-          ? '<p class="potm">Player of the match &nbsp;<b>' + hero.name + '</b> &nbsp;' + hero.runs + ' (' + hero.balls + ')</p>'
-          : '') +
-        scorecard +
-        '<button id="continue" class="primary">' + nextLabel + '</button><button id="quit" class="secondary">Main menu</button>',
-      null,
-    )
+    const trophyName = tour && tour.stage === 'final' ? teams[side[0]].category + ' Cup' : series ? 'Series Trophy' : 'Match Winner'
+    if (won && !match.trophySaved && !practice) {
+      match.trophySaved = true
+      cabinet = recordTrophy(cabinet, {
+        era: teams[side[0]]?.category || 'Quick Match',
+        trophy: trophyName,
+        teamName: team(winner).name,
+        potmName: hero?.name || '',
+        margin,
+      })
+      save('cabinet', cabinet)
+    }
+    const reopenPost = () =>
+      modal(
+        title,
+        '<p>' + matchLine + '</p>' +
+          extra +
+          potmCardHtml(hero, team(winner), trophyName) +
+          scorecard +
+          '<div class="post-btn-row">' +
+          '<button id="btnTrophy" class="secondary">3D Trophy Lift</button>' +
+          (highlights.length ? '<button id="btnHl" class="secondary">Highlights (' + highlights.length + ')</button>' : '') +
+          '<button id="continue" class="primary">' + nextLabel + '</button>' +
+          '<button id="quit" class="secondary">Main menu</button>' +
+          '</div>',
+        null,
+      )
+    const wirePost = () => {
+      if ($('btnTrophy')) $('btnTrophy').onclick = () => openCeremony(team(winner), hero, trophyName, () => { reopenPost(); wirePost() })
+      if ($('btnHl')) $('btnHl').onclick = () => openHighlights(() => { reopenPost(); wirePost() })
+      $('continue').onclick = nextAction
+      $('quit').onclick = menu
+    }
+    reopenPost()
     say(announceResult({ line: matchLine, potm: hero }), { mood: 'result', force: true })
-    $('continue').onclick = nextAction
-    $('quit').onclick = menu
+    wirePost()
   }
 }
 function nextTest() {
@@ -2641,7 +2950,9 @@ function pause() {
       (muted() ? 'Off' : 'On') +
       '</button><button id="voiceBtn" class="secondary">Commentary · ' +
       (voiceEnabled() ? 'On' : 'Off') +
-      '</button><button id="fieldset" class="secondary">Field settings</button><button id="saveExit" class="secondary">Save &amp; exit</button><button id="quit" class="secondary">Quit match</button>',
+      '</button><button id="fieldset" class="secondary">Field settings</button>' +
+      (!practice && !test && match.length >= 2 && limit - s.balls >= 12 ? '<button id="rainDelay" class="secondary">Rain delay (DLS)</button>' : '') +
+      '<button id="saveExit" class="secondary">Save &amp; exit</button><button id="quit" class="secondary">Quit match</button>',
     resume,
   )
   $('graphics').onchange = (event) => {
@@ -2653,6 +2964,7 @@ function pause() {
   }
   $('resume').onclick = resume
   $('fieldset').onclick = () => openFieldEditor(pause)
+  if ($('rainDelay')) $('rainDelay').onclick = () => openRainDelay(pause)
   $('guide').onclick = () => help(pause)
   $('edit-controls').onclick = () => editControls(pause)
   $('audio').onclick = () => {
@@ -3352,8 +3664,9 @@ function tick(delta) {
     }
     if ((g.post >= r.duration || (!g.batting && g.post >= r.releaseTime)) && $('runners').firstChild) $('runners').replaceChildren()
     if (!g.appeal && !g.sounded && g.post >= decisionTime(r) && (!interactive || g.catchQte === 'caught') && (!interactiveStump || g.stumpQte === 'taken')) {
-      if (r.wide) fx('wide')
-      else if (r.out)
+      if (r.wide) { fx('wide'); umpireCall('Wide!') }
+      else if (r.noBall) { fx('wide'); umpireCall('No ball, free hit!') }
+      else if (r.out) {
         fx(
           r.out === 'Caught'
             ? 'caught'
@@ -3364,9 +3677,11 @@ function tick(delta) {
                 ? 'stumped'
                 : 'runout',
         )
-      else if (r.overthrow && r.overthrowBoundary) fx('four')
-      else if (r.runs >= 6) fx('six')
-      else if (r.runs >= 4) fx('four')
+        umpireCall(r.out === 'Stumped' ? 'Stumped!' : r.out === 'Run out' ? 'Out!' : 'Howzat! Out!')
+      }
+      else if (r.overthrow && r.overthrowBoundary) { fx('four'); umpireCall('Four!') }
+      else if (r.runs >= 6) { fx('six'); umpireCall('Six!') }
+      else if (r.runs >= 4) { fx('four'); umpireCall('Four!') }
       g.sounded = true
     }
     if (elapsed >= r.duration + 0.42 * pace) {
@@ -3439,7 +3754,11 @@ function frame(now) {
   const frameMs = now - last
   const delta = clamp(frameMs / 1000, 0, 0.085)
   last = now
-  if (tossScene && overlay.hidden) {
+  if (ceremonyScene && overlay.hidden) {
+    ceremonyScene.clock += delta
+    scene.setCeremony(ceremonyScene)
+    scene.draw(null)
+  } else if (tossScene && overlay.hidden) {
     tossScene.clock += delta
     if (tossScene.stage === 'flip') {
       tossScene.t += delta

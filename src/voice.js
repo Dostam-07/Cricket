@@ -64,6 +64,19 @@ export function stopSpeech() {
   onState?.(false)
 }
 
+// Short authoritative umpire calls ("Howzat!", "Wide!", "No ball!", "Six!", "Out!")
+export function umpireCall(phrase) {
+  if (!enabled || !voiceSupported() || !phrase) return
+  try {
+    const u = new SpeechSynthesisUtterance(phrase)
+    if (chosenVoice) u.voice = chosenVoice
+    u.rate = 1.08
+    u.pitch = 1.08
+    u.volume = 0.92
+    window.speechSynthesis.speak(u)
+  } catch {}
+}
+
 const cleanForSpeech = (text) =>
   String(text || '')
     .replace(/[·•–—]/g, ', ')

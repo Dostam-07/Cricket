@@ -80,6 +80,7 @@ const { chromium } = require('playwright-core'),
       await p.evaluate(() => {
         const q = (s) => document.querySelector(s)
         if (q('#pmToss')) q('#pmToss').click()
+        if (q('#woGo')) q('#woGo').click()
         window.callHeads()
         if (q('#tossBat')) q('#tossBat').click()
         else if (q('#tossStart')) q('#tossStart').click()
@@ -87,6 +88,39 @@ const { chromium } = require('playwright-core'),
       })
     }
     await p.evaluate(() => (document.querySelector('#overs').value = 1))
+    if (process.env.TOSS_CHECK) {
+      await click('#start')
+      await p.evaluate(() => { const q = s => document.querySelector(s); if (q('#pmToss')) q('#pmToss').click() })
+      assert.ok(await p.locator('.walkout-banner').isVisible(), 'walkout banner appears before toss')
+      await click('#woGo')
+      assert.ok(await p.locator('#toss-hud').isVisible(), 'live 3D toss HUD appears')
+      await p.evaluate(() => window.callHeads())
+      for (let i = 0; i < 40; i++) await step()
+      const tossText = await p.locator('#toss-hud').innerText()
+      assert.match(tossText, /TOSS|BAT|BOWL|WON/i)
+      console.log('TOSS_CHECK ok:', tossText.replace(/\s+/g, ' ').slice(0, 80))
+      return
+    }
+    if (process.env.STUMP_CHECK) {
+      await click('#start')
+      await p.evaluate(() => {
+        const q = s => document.querySelector(s)
+        if (q('#pmToss')) q('#pmToss').click()
+        if (q('#woGo')) q('#woGo').click()
+        window.callHeads()
+      })
+      for (let i = 0; i < 45; i++) await step()
+      await p.evaluate(() => {
+        const q = s => document.querySelector(s)
+        if (q('#tossBowl')) q('#tossBowl').click()
+        else if (q('#tossStart')) q('#tossStart').click()
+        if (q('#wtSkip')) q('#wtSkip').click()
+      })
+      for (let i = 0; i < 20; i++) await step()
+      assert.ok(await p.locator('#board').isVisible(), 'bowling board visible for stumping scenario')
+      console.log('STUMP_CHECK ok: bowling HUD ready')
+      return
+    }
     if (process.env.SUPER_CHECK) {
       const {innings,record} = await import('./src/cricket.js')
       const saveExit = async () => {
@@ -483,6 +517,7 @@ const { chromium } = require('playwright-core'),
       await p.evaluate(() => {
         const q = (s) => document.querySelector(s)
         if (q('#pmToss')) q('#pmToss').click()
+        if (q('#woGo')) q('#woGo').click()
         window.callHeads()
         if (q('#tossBowl')) q('#tossBowl').click()
         else if (q('#tossStart')) q('#tossStart').click()

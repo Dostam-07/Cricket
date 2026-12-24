@@ -1,4 +1,5 @@
 import { gravity, floorY, halfWidth, inLine, hitsWicket, wicketZ, keeperZ, bounceHeight, sprintDistance, toRope, planThrow } from './physics.js'
+import { batterTrait, bowlerTrait } from './traits.js'
 
 export const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
 
@@ -312,6 +313,10 @@ export function innings(side) {
     shots: [],
     pitch: [],
     wear: 0,
+    wearOver: 0,
+    wearAround: 0,
+    pressure: 0,
+    dotStreak: 0,
   }
 }
 
@@ -328,6 +333,10 @@ export function ensureBowling(s) {
   if (s.noBalls === undefined) s.noBalls = 0
   if (s.byes === undefined) s.byes = 0
   if (s.wear === undefined) s.wear = 0
+  if (s.wearOver === undefined) s.wearOver = 0
+  if (s.wearAround === undefined) s.wearAround = 0
+  if (s.pressure === undefined) s.pressure = 0
+  if (s.dotStreak === undefined) s.dotStreak = 0
   return s
 }
 
@@ -415,6 +424,8 @@ export function record(s, result) {
   bwl.stamina = clamp((bwl.stamina ?? 1) - 0.022, 0.45, 1)
   b.stamina = clamp((b.stamina ?? 1) + (runs === 0 ? 0.018 : runs >= 4 ? -0.016 : -0.036 * runs), 0.45, 1)
   s.wear = clamp((s.wear ?? 0) + 0.008, 0, 1)
+  if (result.around) s.wearAround = clamp((s.wearAround ?? 0) + 0.022, 0, 1)
+  else s.wearOver = clamp((s.wearOver ?? 0) + 0.022, 0, 1)
 
   if (result.angle !== undefined) {
     s.shots.push({ angle: result.angle, runs, out: effectiveOut, mirror: result.mirror })
@@ -430,6 +441,24 @@ export function record(s, result) {
       s[end] = s.superOver ? s.reserve : s.wickets + 1
       s.batters[s[end]].conf = 0.35
     }
+  }
+
+  // Dot-ball streaks & wickets crank bowling pressure; boundaries break it.
+  if (effectiveOut) {
+    s.dotStreak = (s.dotStreak ?? 0) + 1
+    s.pressure = clamp((s.pressure ?? 0) + 22, 0, 100)
+  } else if (runs === 0) {
+    s.dotStreak = (s.dotStreak ?? 0) + 1
+    s.pressure = clamp((s.pressure ?? 0) + 14, 0, 100)
+  } else if (runs >= 6) {
+    s.dotStreak = 0
+    s.pressure = clamp((s.pressure ?? 0) - 32, 0, 100)
+  } else if (runs >= 4) {
+    s.dotStreak = 0
+    s.pressure = clamp((s.pressure ?? 0) - 24, 0, 100)
+  } else {
+    s.dotStreak = 0
+    s.pressure = clamp((s.pressure ?? 0) - 6, 0, 100)
   }
 
   // Batters grow in confidence with clean timing and lose it to mistimed swipes.
@@ -675,10 +704,16 @@ export function contactModel(ball, shot, level) {
   if (foot === 'front') footBonus = isFull ? 0.08 : isShort ? -0.14 : 0
   if (foot === 'back') footBonus = isShort ? 0.11 : isFull ? -0.12 : 0
   const mismatch = fit.penalty || (!shot?.style && cross && ball.bounce > 6.8 && !block ? 0.09 : 0)
+  // Subtle player-trait & bowling-pressure bonuses (kept small so skill still leads)
+  const bTr = batterTrait(ball.batter?.name || '').id
+  const bwTr = bowlerTrait(ball.bowler?.name || '', ball.bowler?.style || 'pf').id
+  const traitEdge = (bTr === 'anchor' ? 0.04 : bTr === 'spin' && ball.spin ? 0.05 : bTr === 'pp' && (ball.balls ?? 99) < 12 ? 0.04 : 0)
+    - (bwTr === 'yorker' && ball.bounce >= 7.2 ? 0.04 : bwTr === 'spinwiz' && ball.spin ? 0.03 : 0)
+  const pPenalty = clamp((ball.pressure || 0) / 100, 0, 1) * 0.05
   // Playing across the line costs precision, especially away from the body.
   const side = Math.sin(fit.angle)
   const across = Math.max(0, -side * (at[0] - creaseOffset))
-  const alignment = clamp(1 - 0.48 * across - 0.18 * mismatch + footBonus, 0.54, 1.1)
+  const alignment = clamp(1 - 0.48 * across - 0.18 * mismatch + footBonus + traitEdge - pPenalty, 0.54, 1.12)
   const tolerance = margin * skill * (block ? 1 : alignment)
   const peak = 1 - reach - mismatch + footBonus
   const stranded = Math.abs(at[0] - creaseOffset) > 0.97 || at[1] > 2.05
@@ -1204,7 +1239,8 @@ export function gapScore(angle, positions = field) {
 }
 
 export function computerShot(ball, error, level, repeat, required, context = {}) {
-  const danger = (ball.spin ? 0.013 : 0) + (ball.inPatch ? 0.036 : 0) + Math.max(0, 0.35 - Math.abs(error)) * 0.085
+  const pBoost = clamp((context.pressure ?? ball.pressure ?? 0) / 100, 0, 1) * 0.042
+  const danger = (ball.spin ? 0.013 : 0) + (ball.inPatch ? 0.036 : 0) + pBoost + Math.max(0, 0.35 - Math.abs(error)) * 0.085
   const spread =
     ([0.251, 0.191, 0.166][level] + danger - Math.min(0.08, repeat * 0.022) - Math.abs(error) * 0.065) *
     (1.24 - 0.48 * clamp(ball.conf ?? 0.4, 0.15, 1))

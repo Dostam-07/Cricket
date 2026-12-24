@@ -203,18 +203,25 @@ function stadium(scene) {
     }
   })
   const wearMat = new T.MeshBasicMaterial({ map: wearTex, transparent: true, opacity: 0.08, depthWrite: false })
+  const wearMatOver = new T.MeshBasicMaterial({ map: wearTex, transparent: true, opacity: 0.08, depthWrite: false })
+  const wearMatAround = new T.MeshBasicMaterial({ map: wearTex, transparent: true, opacity: 0.08, depthWrite: false })
   const wearDecals = []
-  for (const [wx, wz, sx, sz] of [
-    [-0.45, 4.8, 1.15, 2.8],
-    [0.45, 5.4, 1.1, 2.6],
-    [0, -6.5, 1.3, 2.1],
-    [0, 8.2, 1.25, 1.8],
-    [-0.68, -8.7, 0.82, 1.9], [0.69,-8.8,0.82,1.85],
-    [-0.63, 9.02, 0.7, 1.23], [0.69,9.02,0.72,1.3],
+  const wearOverDecals = []
+  const wearAroundDecals = []
+  for (const [wx, wz, sx, sz, sideTag] of [
+    [-0.45, 4.8, 1.15, 2.8, 'around'],
+    [0.45, 5.4, 1.1, 2.6, 'over'],
+    [0, -6.5, 1.3, 2.1, 'both'],
+    [0, 8.2, 1.25, 1.8, 'both'],
+    [-0.68, -8.7, 0.82, 1.9, 'around'], [0.69,-8.8,0.82,1.85, 'over'],
+    [-0.63, 9.02, 0.7, 1.23, 'around'], [0.69,9.02,0.72,1.3, 'over'],
   ]) {
-    const wd = mesh(new T.PlaneGeometry(sx, sz), wearMat, wx, 0.0115, wz)
+    const mat = sideTag === 'over' ? wearMatOver : sideTag === 'around' ? wearMatAround : wearMat
+    const wd = mesh(new T.PlaneGeometry(sx, sz), mat, wx, 0.0115, wz)
     wd.rotation.x = -pi / 2
-    wearDecals.push(wd)
+    if (sideTag === 'over') wearOverDecals.push(wd)
+    else if (sideTag === 'around') wearAroundDecals.push(wd)
+    else wearDecals.push(wd)
   }
 
   // Painted outfield branding logos
@@ -300,8 +307,29 @@ function stadium(scene) {
   const lowBoard = ring(69, 69.3, 0, 1.32, advert('POWERPLAY  ///  CRICKET 07', '#112442', '#beff43', 24))
   const midBoard = ring(85, 85, 9.7, 1.85, advert('///   WORLD SERIES CRICKET   ///', '#244caa', '#effaff', 22))
 
-  // Sight-screens behind both ends (iconic Cricket 07 broadcast detail!)
-  const sightMat = new T.MeshStandardMaterial({ color: 0xf4f4ec, roughness: 0.65 })
+  // Sight-screens behind both ends (slatted louvered TV detail with subtle Powerplay navy header!)
+  const sightTex = texture(512, 192, (c, w, h) => {
+    c.fillStyle = '#f3f3eb'
+    c.fillRect(0, 0, w, h)
+    // Subtle horizontal louver slats for realistic broadcast depth while keeping high ball contrast
+    for (let y = 26; y < h; y += 10) {
+      c.fillStyle = y % 20 === 0 ? 'rgba(20,34,53,0.08)' : 'rgba(255,255,255,0.45)'
+      c.fillRect(0, y, w, 3)
+    }
+    // Clean vertical support panel seams
+    c.fillStyle = 'rgba(20,34,53,0.12)'
+    for (let x = 64; x < w; x += 64) c.fillRect(x, 24, 2, h - 24)
+    // Navy header banner trim
+    c.fillStyle = '#142642'
+    c.fillRect(0, 0, w, 24)
+    c.fillStyle = '#beff43'
+    c.fillRect(0, 22, w, 3)
+    c.font = 'bold 12px Arial'
+    c.textAlign = 'center'
+    c.fillStyle = '#eef4ff'
+    c.fillText('POWERPLAY CRICKET 07', w / 2, 16)
+  })
+  const sightMat = new T.MeshStandardMaterial({ map: sightTex, roughness: 0.62 })
   const sightFrame = new T.MeshStandardMaterial({ color: 0x162235, roughness: 0.5 })
   const screens = []
   for (const sz of [-66.8, 66.8]) {
@@ -611,9 +639,14 @@ function stadium(scene) {
       // Blend pitch tint subtly against base neutral so canvas texture retains grain
       stripMat.color.lerp(new T.Color(0xffffff), 0.35)
     },
-    setWear: (w) => {
-      const o = 0.025 + Math.sqrt(clamp(w)) * 0.67
-      wearDecals.forEach((d) => (d.material.opacity = o))
+    setWear: (w, wOver = w, wAround = w) => {
+      wearMat.opacity = 0.025 + Math.sqrt(clamp(w)) * 0.62
+      wearMatOver.opacity = 0.03 + Math.sqrt(clamp(wOver)) * 0.72
+      wearMatAround.opacity = 0.03 + Math.sqrt(clamp(wAround)) * 0.72
+    },
+    scrollLed: (dt) => {
+      if (lowBoard.material.map) lowBoard.material.map.offset.x += dt * 0.045
+      if (midBoard.material.map) midBoard.material.map.offset.x -= dt * 0.028
     },
     flagPoles,
     updateJumbo,
@@ -675,6 +708,50 @@ export function makeScene(container, initial = 'Balanced') {
     if (wind) windState = wind
     scene.fog.density = weatherCfg.fog
     ambient.intensity *= weatherCfg.ambient
+    rainLines.visible = weatherId === 'humid' || weatherId === 'overcast'
+  }
+
+  // Lightweight atmospheric rain/drizzle streaks (shown only on overcast/humid matches)
+  const rainCount = 140
+  const rainPos = new Float32Array(rainCount * 6)
+  for (let i = 0; i < rainCount; i++) {
+    const rx = (Math.random() - 0.5) * 62
+    const ry = Math.random() * 26
+    const rz = (Math.random() - 0.5) * 62
+    rainPos[i * 6] = rx; rainPos[i * 6 + 1] = ry; rainPos[i * 6 + 2] = rz
+    rainPos[i * 6 + 3] = rx + 0.14; rainPos[i * 6 + 4] = ry - 1.15; rainPos[i * 6 + 5] = rz + 0.06
+  }
+  const rainGeo = new T.BufferGeometry()
+  rainGeo.setAttribute('position', new T.BufferAttribute(rainPos, 3))
+  const rainLines = new T.LineSegments(
+    rainGeo,
+    new T.LineBasicMaterial({ color: 0xd6e6ff, transparent: true, opacity: 0.36, depthWrite: false }),
+  )
+  rainLines.visible = false
+  scene.add(rainLines)
+
+  // Soft pitch dust puffs on bounce for dusty/dry surfaces
+  const dustGroup = new T.Group()
+  const dustPuffs = Array.from({ length: 10 }, () => {
+    const m = new T.Mesh(
+      new T.CircleGeometry(0.18, 10),
+      new T.MeshBasicMaterial({ color: 0xd9bf96, transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide }),
+    )
+    m.rotation.x = -pi / 2
+    dustGroup.add(m)
+    return { mesh: m, age: 99, vx: 0, vz: 0 }
+  })
+  scene.add(dustGroup)
+  let dustFired = false
+  const spawnDust = (x, z) => {
+    dustPuffs.forEach((p, i) => {
+      const a = (i / dustPuffs.length) * pi * 2 + Math.random() * 0.4
+      const spd = 0.8 + Math.random() * 1.1
+      p.mesh.position.set(x, 0.04, z)
+      p.age = 0
+      p.vx = Math.cos(a) * spd
+      p.vz = Math.sin(a) * spd
+    })
   }
 
   let profile, postFX, effectFailed = false
@@ -1028,6 +1105,128 @@ export function makeScene(container, initial = 'Balanced') {
   let tossKey = ''
   let capA = null, capB = null, tossRef = null
 
+  // Live 3D Golden Trophy Lift & Presentation Podium ceremony
+  const ceremonyGroup = new T.Group()
+  ceremonyGroup.visible = false
+  scene.add(ceremonyGroup)
+  const goldMat = new T.MeshStandardMaterial({ color: 0xf4c542, metalness: 0.92, roughness: 0.16 })
+  const darkGold = new T.MeshStandardMaterial({ color: 0xc28f1b, metalness: 0.85, roughness: 0.25 })
+  const podiumNavy = new T.MeshStandardMaterial({ color: 0x0e213c, roughness: 0.45, metalness: 0.15 })
+  // Presentation podium
+  const podBase = new T.Mesh(new T.BoxGeometry(3.8, 0.36, 1.9), podiumNavy)
+  podBase.position.set(0, 0.18, 0)
+  podBase.castShadow = true
+  ceremonyGroup.add(podBase)
+  const podTrim = new T.Mesh(new T.BoxGeometry(3.88, 0.06, 1.98), goldMat)
+  podTrim.position.set(0, 0.37, 0)
+  ceremonyGroup.add(podTrim)
+  // Sculpted golden Championship Trophy Cup on a sleek stand
+  const trophyObj = new T.Group()
+  const stand = new T.Mesh(new T.CylinderGeometry(0.42, 0.48, 0.72, 24), podiumNavy)
+  stand.position.set(0, 0.74, 0.46)
+  trophyObj.add(stand)
+  const standRim = new T.Mesh(new T.CylinderGeometry(0.45, 0.45, 0.06, 24), goldMat)
+  standRim.position.set(0, 1.11, 0.46)
+  trophyObj.add(standRim)
+  const cupBase = new T.Mesh(new T.CylinderGeometry(0.24, 0.3, 0.14, 24), darkGold)
+  cupBase.position.set(0, 1.21, 0.46)
+  trophyObj.add(cupBase)
+  const stem = new T.Mesh(new T.CylinderGeometry(0.08, 0.14, 0.36, 18), goldMat)
+  stem.position.set(0, 1.46, 0.46)
+  trophyObj.add(stem)
+  const bowl = new T.Mesh(new T.CylinderGeometry(0.32, 0.12, 0.48, 28), goldMat)
+  bowl.position.set(0, 1.84, 0.46)
+  bowl.castShadow = true
+  trophyObj.add(bowl)
+  const bowlRim = new T.Mesh(new T.TorusGeometry(0.32, 0.032, 12, 28), goldMat)
+  bowlRim.rotation.x = pi / 2
+  bowlRim.position.set(0, 2.08, 0.46)
+  trophyObj.add(bowlRim)
+  for (const sx of [-1, 1]) {
+    const handle = new T.Mesh(new T.TorusGeometry(0.15, 0.025, 10, 18, pi), goldMat)
+    handle.position.set(sx * 0.28, 1.85, 0.46)
+    handle.rotation.z = sx > 0 ? -pi / 2 : pi / 2
+    trophyObj.add(handle)
+  }
+  ceremonyGroup.add(trophyObj)
+
+  let ceremonyState = null
+  let ceremonyKey = ''
+  let ceremonyPlayers = []
+
+  function setCeremony(state) {
+    ceremonyState = state
+    if (!state) {
+      ceremonyGroup.visible = false
+      actors.visible = !tossState
+      return
+    }
+    const { winnerTeam, trophyName = 'CHAMPIONS' } = state
+    const k = [winnerTeam.id, !!winnerTeam.whites, winnerTeam.code].join(':')
+    if (k !== ceremonyKey) {
+      ceremonyKey = k
+      for (const p of ceremonyPlayers) {
+        p.disposed = true
+        p.rig?.kit.skeleton.dispose()
+        ceremonyGroup.remove(p.root)
+      }
+      ceremonyPlayers = []
+      const spots = [
+        [0, 0.4, -0.35],
+        [-1.08, 0.4, -0.42],
+        [1.08, 0.4, -0.42],
+        [-1.95, 0, -0.82],
+        [1.95, 0, -0.82],
+      ]
+      spots.forEach(([x, y, z], i) => {
+        const p = new Player(winnerTeam, i, 'field', false, i === 0)
+        p.root.position.set(x, y, z)
+        p.root.rotation.y = pi - x * 0.14
+        p.root.traverse((o) => { o.castShadow = true })
+        ceremonyGroup.add(p.root)
+        ceremonyPlayers.push(p)
+      })
+    }
+    env.updateJumbo(winnerTeam.name.toUpperCase(), trophyName.toUpperCase(), 'CHAMPIONS!')
+    ceremonyGroup.visible = true
+    tossGroup.visible = false
+    actors.visible = false
+    monitor.hidden = true
+    marker.visible = false
+    hitArc.visible = false
+    loftArc.visible = false
+    ball.visible = false
+    outline.visible = false
+  }
+
+  function drawCeremony(st) {
+    const time = st.clock || 0
+    // Subtle celebratory lift motion on the golden trophy cup
+    trophyObj.position.y = Math.sin(time * 2.1) * 0.04
+    trophyObj.rotation.y = Math.sin(time * 0.65) * 0.18
+    const modes = ['coinwin', 'roar', 'jump', 'highfive', 'clap']
+    ceremonyPlayers.forEach((p, i) => {
+      p.pose({ time, celeb: modes[i % modes.length], celebPhase: time + i * 0.65 })
+    })
+    const sway = Math.sin(time * 0.32) * 1.15
+    cam.position.set(sway, 1.82 + Math.sin(time * 0.4) * 0.12, 5.25)
+    cam.lookAt(0, 1.38, -0.1)
+    cam.fov = 38
+    cam.updateProjectionMatrix()
+    monitor.hidden = true
+    if (profile === profiles.Cinematic && !effectFailed) {
+      try {
+        postFX ??= television(renderer)
+        postFX.draw(scene, cam)
+      } catch {
+        effectFailed = true
+        postFX?.dispose()
+        postFX = null
+      }
+    }
+    if (!postFX) renderer.render(scene, cam)
+  }
+
   function setToss(state) {
     tossState = state
     if (!state) {
@@ -1145,6 +1344,8 @@ export function makeScene(container, initial = 'Balanced') {
       batting.kit,
       batting.code,
       bowling.code,
+      batting.players[s.striker],
+      bowling.players[s.bowler],
       s.striker,
       s.partner,
       Math.floor(s.balls / 6) % 5,
@@ -1194,6 +1395,7 @@ export function makeScene(container, initial = 'Balanced') {
   const easeWeight = (p) => clamp((p - 0.24) * 1.68)
 
   function draw(liveGame) {
+    if (ceremonyState) return drawCeremony(ceremonyState)
     if (tossState) return drawToss(tossState)
     const g = reviewFrame(liveGame)
     const { phase, clock, shot, res, delivery: d, time, batting, progress: p, post, replay } = g
@@ -1203,8 +1405,8 @@ export function makeScene(container, initial = 'Balanced') {
       live = flight || hit,
       following = hit && (!res.miss || res.byes)
 
-    // Update stadium wear, ball aging/scuff visual, fluttering wind flags & Jumbotron
-    env.setWear(g.wear || 0)
+    // Update stadium wear (side-aware footmarks), ball aging/scuff visual, fluttering wind flags & Jumbotron
+    env.setWear(g.wear || 0, g.wearOver ?? g.wear ?? 0, g.wearAround ?? g.wear ?? 0)
     const bAge = clamp(g.ballAge || 0, 0, 1)
     ball.material.roughness = 0.22 + bAge * 0.42
     if (batting?.whites) {
@@ -1217,6 +1419,40 @@ export function makeScene(container, initial = 'Balanced') {
       f.holder.rotation.y = (windState.angle || 0) + Math.sin(time * (1.8 + wSpd * 0.14)) * (0.1 + wSpd * 0.008)
       f.cloth.scale.x = 0.78 + Math.min(0.45, wSpd * 0.02)
       f.cloth.rotation.y = Math.sin(time * (4.5 + wSpd * 0.22)) * 0.22
+    }
+    // Scrolling LED boundary ribbon (subtle TV broadcast motion)
+    if (env.scrollLed) env.scrollLed(0.016)
+    // Animate rain/drizzle streaks on humid/overcast days (hidden in Eco profile)
+    if (rainLines.visible && profile !== profiles.Eco) {
+      const rp = rainGeo.attributes.position.array
+      for (let i = 0; i < rainCount; i++) {
+        rp[i * 6 + 1] -= 0.72
+        rp[i * 6 + 4] -= 0.72
+        if (rp[i * 6 + 1] < 0.2) {
+          const ry = 22 + Math.random() * 5
+          rp[i * 6 + 1] = ry
+          rp[i * 6 + 4] = ry - 1.15
+        }
+      }
+      rainGeo.attributes.position.needsUpdate = true
+    }
+    // Dust puff burst on bounce for dusty/dry pitches
+    if (flight && g.bounced && !dustFired && ['dusty', 'dry'].includes(g.pitchType)) {
+      dustFired = true
+      spawnDust(d.x, d.bounce)
+    }
+    if (phase === 'ready') dustFired = false
+    for (const pf of dustPuffs) {
+      if (pf.age < 0.9) {
+        pf.age += 0.02
+        pf.mesh.position.x += pf.vx * 0.02
+        pf.mesh.position.z += pf.vz * 0.02
+        pf.mesh.position.y = 0.04 + pf.age * 0.22
+        pf.mesh.scale.setScalar(1 + pf.age * 2.2)
+        pf.mesh.material.opacity = Math.max(0, 0.42 * (1 - pf.age / 0.9))
+      } else {
+        pf.mesh.material.opacity = 0
+      }
     }
     const jKey = g.jumboText || ''
     if (jKey && jKey !== lastJumbo) {
@@ -1939,5 +2175,5 @@ export function makeScene(container, initial = 'Balanced') {
     return ray.ray.intersectPlane(new T.Plane(v(0, 1, 0), 0), v())
   }
 
-  return { draw, roster, pick, lighting, setVenue, setWeather, graphics, setToss }
+  return { draw, roster, pick, lighting, setVenue, setWeather, graphics, setToss, setCeremony }
 }

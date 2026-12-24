@@ -5,7 +5,7 @@
 <section id="home">
 <header>
 <div class="brand"><svg viewBox="0 0 68 44" aria-hidden="true"><g fill="currentColor"><path d="M10 8h30l-8 7H6zM4 19h25l-3 7H0zm4 11h18l3 6H5z"/><circle cx="47" cy="22" r="20"/></g><g fill="none" stroke="#081325" stroke-width="2.4"><path d="M32 37Q55 32 60 5M35 40Q59 34 64 8"/></g></svg><i>POWERPLAY 07</i></div>
-<nav><button class="active" id="playTab">Play</button><button id="mpTab">Multiplayer</button><button id="statsTab">My stats</button><button id="helpTab">How to play</button><button id="controlsTab">Controls</button></nav>
+<nav><button class="active" id="playTab">Play</button><button id="leagueTab">League</button><button id="mpTab">Multiplayer</button><button id="statsTab">My stats</button><button id="helpTab">How to play</button><button id="controlsTab">Controls</button></nav>
 <div class="tools"><button class="icon" id="sound" title="Mute audio"></button><button id="full" class="icon" title="Toggle fullscreen"></button></div>
 </header>
 <main>
@@ -50,6 +50,8 @@
 <div id="bowl-arc" hidden></div>
 <div id="weather-pill" hidden></div>
 <div id="toss-hud" hidden></div>
+<div id="ceremony-hud" hidden></div>
+<div id="highlights-hud" hidden></div>
 <div id="power-control" hidden>
   <div><label for="power-level">Power</label><output id="power-readout" for="power-level">100%</output></div>
   <div><button aria-label="Less power" id="power-down">−</button><input type="range" id="power-level" min="60" max="120" step="5" value="100"><button aria-label="More power" id="power-up">+</button></div>
@@ -61,6 +63,20 @@
 <div id="dock"></div><div id="meter" hidden><div></div><b></b></div>
 </section>
 <section id="overlay" hidden><article id="panel"></article></section>
+<div id="rotate-lock" role="alert" aria-live="polite">
+  <div class="rl-card">
+    <svg class="rl-icon" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="20" y="10" width="24" height="44" rx="5"/>
+      <circle cx="32" cy="48" r="2" fill="currentColor" stroke="none"/>
+      <path d="M12 24a20 20 0 0 1 8-12"/>
+      <path d="M14 10h6v6"/>
+      <path d="M52 40a20 20 0 0 1-8 12"/>
+      <path d="M50 54h-6v-6"/>
+    </svg>
+    <strong>ROTATE TO LANDSCAPE</strong>
+    <p>Powerplay Cricket 07 plays in landscape mode on mobile. Turn your device sideways to continue.</p>
+  </div>
+</div>
 <script src="app.js" defer></script>
 <!-- The MIT License
 

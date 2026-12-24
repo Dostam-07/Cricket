@@ -111,6 +111,18 @@ export class NetClient {
     })
   }
 
+  sendTossSync(payload) {
+    return this.send({ type: 'toss_sync', ...payload })
+  }
+
+  sendRematchReq(meta = {}) {
+    return this.send({ type: 'rematch_req', meta })
+  }
+
+  sendRematchAck(accept = true) {
+    return this.send({ type: 'rematch_ack', accept: !!accept })
+  }
+
   close() {
     if (this.ws) {
       try {

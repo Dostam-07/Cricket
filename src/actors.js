@@ -356,7 +356,10 @@ export class Player {
             ? 0
             : -0.21 - crouch - bend
     if (dive > 0) lean = -diveLean
-    if (bowl >= 0 && !cMode) lean = 0.14 * Math.sin(clamp(bowl / 0.57) * Math.PI) - (pace ? 0.62 : 0.38) * clamp((bowl - 0.54) * 2.1)
+    if (bowl >= 0 && !cMode) {
+      // Smooth athletic gather -> upright chest-on release -> balanced forward follow-through
+      lean = 0.05 * Math.sin(clamp(bowl / 0.57) * Math.PI) - (pace ? 0.28 : 0.18) * clamp((bowl - 0.56) * 2.1)
+    }
     let yaw = cMode
       ? (bat && cMode !== 'walkoff' ? cYaw : 0)
       : stance
@@ -364,13 +367,16 @@ export class Player {
         : move
           ? 0.28 * step
           : 0
-    if (bowl >= 0 && !cMode) yaw = -(pace ? 0.8 : 0.55) * Math.sin(bowl * 3.4) + 0.54 * clamp((bowl - 0.54) * 2.1)
+    if (bowl >= 0 && !cMode) {
+      // Modest coil so bowler never turns his back toward the batter/camera
+      yaw = -(pace ? 0.3 : 0.2) * Math.sin(clamp(bowl / 0.62) * Math.PI) + 0.16 * clamp((bowl - 0.58) * 2.2)
+    }
 
     this.body.position.copy(hip)
     this.body.rotation.set(lean, yaw, dive * 0.28 + cRoll, 'YXZ')
     const local = (x, y, z) => V(x, y, z).applyQuaternion(this.body.quaternion).add(hip)
     this.head.position.copy(local(0, 0.745, -0.037))
-    this.head.rotation.set(headPitch, cMode ? headYaw : 0.22 * yaw - angle * 0.3, 0)
+    this.head.rotation.set(bowl >= 0 && !cMode ? 0.06 : headPitch, cMode ? headYaw : bowl >= 0 ? -yaw * 0.92 : 0.22 * yaw - angle * 0.3, 0)
 
     let grip, dir
     if (bat) {
@@ -472,9 +478,9 @@ export class Player {
         footPos.set(s * 0.16, 0.11 + dive * 0.22, 0.42 + dive * 0.52)
       } else if (bowl >= 0 && !cMode) {
         const plant = clamp((bowl - 0.33) * 5)
-        const follow = clamp((bowl - 0.65) * 2.35)
-        footPos.z = footPos.z * (1 - plant) + s * (pace ? 0.46 : 0.36) * plant - (s === 1 ? follow * (pace ? 1.02 : 0.65) : 0)
-        footPos.y = 0.073 + (s === 1 ? (pace ? 0.31 : 0.18) * Math.sin(follow * Math.PI) : (pace ? 0.39 : 0.21) * Math.sin(Math.PI * clamp(bowl / 0.49)))
+        const follow = clamp((bowl - 0.65) * 2.2)
+        footPos.z = footPos.z * (1 - plant) + s * (pace ? 0.38 : 0.3) * plant - (s === 1 ? follow * (pace ? 0.58 : 0.42) : 0)
+        footPos.y = 0.073 + (s === 1 ? (pace ? 0.22 : 0.14) * Math.sin(follow * Math.PI) : (pace ? 0.28 : 0.17) * Math.sin(Math.PI * clamp(bowl / 0.49)))
       }
       if (cMode === 'kneeslide') {
         footPos.set(s * 0.2, 0.08, 0.56)
@@ -577,9 +583,9 @@ export class Player {
       } else if (catchY >= 0) {
         hand = V(s * 0.067, clamp(catchY, 0.18, 2.02), -0.36)
       } else if (bowl >= 0) {
-        const phase = (bowl - 0.57) * (pace ? 5.65 : 4.6) + (s === 1 ? 0 : Math.PI - 0.25)
+        const phase = (bowl - 0.57) * (pace ? 5.2 : 4.3) + (s === 1 ? 0 : Math.PI - 0.35)
         hand = shoulder.clone().add(
-          V(s * 0.05, (s === 1 ? 0.78 : 0.54) * Math.cos(phase), -(s === 1 ? 0.77 : 0.38) * Math.sin(phase)),
+          V(s * 0.16, (s === 1 ? 0.76 : 0.5) * Math.cos(phase), -(s === 1 ? 0.74 : 0.36) * Math.sin(phase)),
         )
       }
 

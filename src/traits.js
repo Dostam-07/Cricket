@@ -11,16 +11,16 @@ function nameHash(str = '') {
 
 export function batterTrait(name = '', index = 0) {
   const n = String(name).toLowerCase()
-  if (/dhoni|dhenier|maxwell|pandya|russell|pollard|bevan|stokes|buttler|miller|de villiers|villiers|yusuf|klasen|klaasen/.test(n)) {
+  if (/dhoni|dhenier|maxwell|maxwel|pandya|pandyah|russell|rusel|pollard|polard|bevan|stokes|stoakes|buttler|butlar|miller|de villiers|villiers|villers|yusuf|klasen|klaasen/.test(n)) {
     return { id: 'finisher', label: 'Finisher', tip: 'Composed under death-over chase pressure.' }
   }
-  if (/sehwag|seway|gayle|head|abhishek|warner|jayasuriya|gilly|gilchrist|rohit|rohith|surya|mccullum|afridi/.test(n)) {
+  if (/sehwag|seway|gayle|gale|head|hedd|abhishek|warner|wornar|jayasuriya|gilly|gilchrist|gilkrist|rohit|rohith|sharma|sharm|surya|mccullum|mccalum|afridi|afreedi/.test(n)) {
     return { id: 'pp', label: 'PP Enforcer', tip: 'Aggressive boundary hitter in the Powerplay.' }
   }
-  if (/kohli|koli|tendulkar|tendehar|root|dravid|dravia|williamson|smith|sangakkara|kallis|ponting|punting|cook|amla|babar/.test(n)) {
+  if (/kohli|koli|tendulkar|tendehar|root|rute|dravid|dravia|williamson|wiliamson|smith|smyth|sangakkara|sangakara|kallis|callis|ponting|punting|cook|kook|amla|amlah|babar|baabar/.test(n)) {
     return { id: 'anchor', label: 'Anchor', tip: 'Steady timing and builds pressure-resistant innings.' }
   }
-  if (/raina|yuvraj|yuvi|iyer|jadeja|lara|hayden|chanderpaul|clarke|pietersen|laxman|gambhir/.test(n)) {
+  if (/raina|raine|yuvraj|yuvaraj|yuvi|iyer|jadeja|jadejah|lara|lera|hayden|chanderpaul|clarke|klark|pietersen|petersan|laxman|lakshman|gambhir|gambeer/.test(n)) {
     return { id: 'spin', label: 'Spin Basher', tip: 'Reads flight cleanly against spin bowling.' }
   }
   if (index <= 1) return { id: 'pp', label: 'PP Enforcer', tip: 'Sets the tempo during Powerplay overs.' }
@@ -36,13 +36,13 @@ export function batterTrait(name = '', index = 0) {
 export function bowlerTrait(name = '', style = 'pf') {
   const n = String(name).toLowerCase()
   const isSpin = style === 'ob' || style === 'leg' || style === 'sla' || style === 'lws'
-  if (/bumrah|malinga|starc|arshdeep|haris|nortje|archer|wasim|akram|waqar|lee|shoaib/.test(n)) {
+  if (/bumrah|boomrah|malinga|malingah|starc|stark|arshdeep|haris|nortje|archer|archar|wasim|akram|ekram|waqar|lee|lea|shoaib|aktar/.test(n)) {
     return { id: 'yorker', label: 'Yorker Spec.', tip: 'Extra bite on full and death-over lengths.' }
   }
-  if (/anderson|boult|swing|bhuvneshwar|bhuvi|steyn|hazlewood|zaheer|khan|pollock|vaas|broad|shaheen/.test(n)) {
+  if (/anderson|andersan|boult|bolt|swing|bhuvneshwar|bhuvi|steyn|styne|hazlewood|hazelwood|zaheer|zahir|khan|khann|pollock|vaas|broad|brode|shaheen/.test(n)) {
     return { id: 'swing', label: 'Swing Master', tip: 'Generates late air movement in humid skies.' }
   }
-  if (isSpin || /warne|murali|rashid|ashwin|kuldeep|zampa|lyon|narine|chahal|harbhajan|kumble|jadeja|tah|shamsi/.test(n)) {
+  if (isSpin || /warne|worn|murali|murli|rashid|rashed|ashwin|ashvin|kuldeep|zampa|lyon|narine|chahal|harbhajan|harbajan|kumble|kumblay|jadeja|jadejah|tah|shamsi/.test(n)) {
     return { id: 'spinwiz', label: 'Spin Wizard', tip: 'Extracts extra dip and sharp turn.' }
   }
   return nameHash(name) % 2 === 0

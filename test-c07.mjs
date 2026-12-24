@@ -556,3 +556,20 @@ test('persistent career leaderboard and trait/pressure bonuses integrate cleanly
   const highP = contactModel({ ...baseBall, pressure: 95 }, shot, 1)
   assert.ok(lowP.quality >= highP.quality, 'high bowling pressure modestly tightens contact quality')
 })
+
+test('scoreboard balls show only the current over (never previous over)', async () => {
+  const { currentOverBalls } = await import('./src/broadcast.js')
+  const s = innings(0)
+  s.bowler = 0
+  // Bowl 6 legal balls to complete over 1
+  for (const r of [4, 1, 0, 6, 2, 1]) record(s, { runs: r, out: '' })
+  assert.equal(s.balls, 6)
+  assert.deepEqual(currentOverBalls(s), [], 'new over starts empty after ball 6')
+  // Bowl a wide + 4 in over 2: only over 2 deliveries appear
+  record(s, { wide: true })
+  record(s, { runs: 4, out: '' })
+  assert.deepEqual(currentOverBalls(s), ['Wd', 4])
+  // Legacy save fallback (no thisOver array)
+  const legacy = { balls: 8, history: [4, 1, 0, 6, 2, 1, 'Wd', 4, 'Nb1', 0] }
+  assert.deepEqual(currentOverBalls(legacy), ['Wd', 4, 'Nb1', 0])
+})

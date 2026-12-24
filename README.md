@@ -119,6 +119,10 @@ Switch to **Whites** on the home screen for traditional kits, a cherry-red leath
 | :---: | :---: |
 | ![Rain Interruption DLS Card](docs/media/dls-rain.jpg) | ![Career Leaders and Trophy Cabinet](docs/media/career-leaders.jpg) |
 
+| Redesigned Broadcast Scorebug (Zero Overlap) | Forward Bowler Release Action |
+| :---: | :---: |
+| ![Redesigned Broadcast Scorebug](docs/media/board-redesign.jpg) | ![Fixed Bowler Release Action](docs/media/bowler-action-fixed.jpg) |
+
 ### Tier 1 Combo: Crease Dive, Curved Bowling Arc & End-of-Over Recap
 | Mobile Portrait Lock (Landscape-Only) | Mobile Landscape Home (844x390, Zero Overflow) |
 | :---: | :---: |

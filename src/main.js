@@ -13,7 +13,6 @@ import {teams,selectionScreen,orderTeam,bowlOrder,isPace,bowlingNames,roles} fro
 import {pollPads} from './pad.js'
 import { icon } from './data.js'
 import { venueSilhouette } from './stadiums.js'
-import { parodyName, parodyPlayers } from './parody.js'
 import {
   delivery,
   computerShot,
@@ -152,21 +151,11 @@ if (
   fieldPresets.Custom = savedField.map((p) => [...p])
   if (!fieldNames.includes('Custom')) fieldNames.push('Custom')
 }
-let parodyNames = read('parody', false)
 const team = (i) => {
   const t = teams[side[i]]
-  const players = parodyPlayers(t.players, parodyNames)
-  const base = parodyNames
-    ? {
-        ...t,
-        players,
-        xi: t.xi.map((p, idx) => ({ ...p, name: players[idx] || parodyName(p.name) })),
-        squad: t.squad.map((p) => ({ ...p, name: parodyName(p.name), realName: p.name })),
-      }
-    : t
   return whites
-    ? { ...base, whites: true, kit: 0xfff9e9, pants: 0xede9df, accent: t.helmet, print: '#1e3152' }
-    : base
+    ? { ...t, whites: true, kit: 0xfff9e9, pants: 0xede9df, accent: t.helmet, print: '#1e3152' }
+    : t
 }
 game.insertAdjacentHTML(
   'beforeend',
@@ -301,9 +290,6 @@ function venue() {
     '"></i>' +
     (whites ? 'Whites' : 'Colours') +
     icon('next') +
-    '</button><span class="sep"></span><button id="parodyBtn" title="Toggle classic misspelled EA Cricket 07 player names">' +
-    (parodyNames ? 'Classic 07 Names' : 'Real Names') +
-    icon('next') +
     '</button>'
   $('venueBtn').onclick = openStadiumPicker
   $('pitchBtn').onclick = () => {
@@ -315,17 +301,6 @@ function venue() {
     whites = !whites
     save('whites', whites)
     venue()
-  }
-  $('parodyBtn').onclick = () => {
-    parodyNames = !parodyNames
-    save('parody', parodyNames)
-    venue()
-    teamsUI()
-    if (g) {
-      scene?.roster(team(s.side), team(1 - s.side), s)
-      board()
-    }
-    popup(parodyNames ? 'CLASSIC 07 NAMES ON' : 'REAL NAMES ON', 'small')
   }
   $('light').onclick = () => {
     light = (light + 1) % 3
@@ -937,9 +912,8 @@ function lineup(t, label) {
       .slice(0, 11)
       .map((i, k) => {
         const p = t.squad[i]
-        const tip = p.realName ? ' title="Real player: ' + p.realName + '"' : ''
         return (
-          '<li' + tip + '><b>' + (k + 1) + '</b> ' + p.name + ((p.realName || p.name) === t.captain ? ' <em>(c)</em>' : '') +
+          '<li><b>' + (k + 1) + '</b> ' + p.name + (p.name === t.captain ? ' <em>(c)</em>' : '') +
           '<small>' + roles[p.role] + (p.style !== '-' ? ' · ' + bowlingNames[p.style] : '') + '</small></li>'
         )
       })

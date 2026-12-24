@@ -1,5 +1,6 @@
 import packs from './squads.json' with {type:'json'}
 import {teams as original} from './data.js'
+import { parodyName } from './parody.js'
 
 export const bowlingNames={pf:'Right-arm pace',pl:'Left-arm pace',sla:'Left-arm orthodox',leg:'Leg spin',off:'Off spin',lws:'Left-arm wrist spin','-':'—'}
 export const roles={bat:'Batter',bowl:'Bowler',ar:'All-rounder',wk:'Keeper'}
@@ -38,8 +39,10 @@ export const teams=packs.map(p=>{
  const fallback='<span class="flag badge" style="background:'+p.colour+';border-bottom:3px solid '+p.trim+';color:'+(light?'#101d29':'white')+'">'+p.code+'</span>'
  const crest=p.badge?'<span class="flag crest"><img alt="" src="'+p.badge+'"></span>':null
  const oldCup=p.category==='Cup 2011'
+ const parodiedSquad = p.squad.map(pl => ({ ...pl, name: parodyName(pl.name) }))
+ const parodiedCaptain = parodyName(p.captain)
  const flag=(oldCup&&old?.flag)||crest||old?.flag||fallback
- return orderTeam({...p,kit,flag,accent,pants:kit,skin:old?.skin||[0xb1704c,0x915634,0xdfa17a,0x87502f],helmet:old?.helmet||0x132644,print:light?'#102343':'#ffffff',oldCup},xiOrder(p.squad,p.captain))
+ return orderTeam({...p,squad:parodiedSquad,captain:parodiedCaptain,kit,flag,accent,pants:kit,skin:old?.skin||[0xb1704c,0x915634,0xdfa17a,0x87502f],helmet:old?.helmet||0x132644,print:light?'#102343':'#ffffff',oldCup},xiOrder(parodiedSquad,parodiedCaptain))
 })
 export function bowlOrder(t,over){
  const list=t.attack.slice(0,5)

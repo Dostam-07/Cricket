@@ -16,6 +16,30 @@ export function confLabel(conf = 0.4) {
 export function staminaLabel(stamina = 1) {
   return stamina >= 0.8 ? 'FRESH' : stamina >= 0.62 ? 'STEADY' : 'TIRED'
 }
+export function currentOverBalls(s) {
+  if (Array.isArray(s?.thisOver)) return s.thisOver
+  const hist = s?.history || []
+  const legalTarget = (s?.balls || 0) % 6
+  if (!hist.length) return []
+  const isExtra = (k) => k === 'Wd' || String(k).startsWith('Nb')
+  if (legalTarget === 0) {
+    const out = []
+    for (let i = hist.length - 1; i >= 0 && isExtra(hist[i]); i--) out.unshift(hist[i])
+    return out
+  }
+  let legal = 0
+  const out = []
+  for (let i = hist.length - 1; i >= 0; i--) {
+    const k = hist[i]
+    if (!isExtra(k)) {
+      if (legal >= legalTarget) break
+      legal++
+    }
+    out.unshift(k)
+  }
+  return out
+}
+
 export function scoreboard(s, t, opp, limit, target, practice = false, test = false) {
   const board = document.getElementById('board')
   const pair = [s.striker, s.partner]
@@ -24,26 +48,24 @@ export function scoreboard(s, t, opp, limit, target, practice = false, test = fa
       const cVal = b.conf ?? 0.4
       const cTag = confLabel(cVal)
       const bStam = b.stamina ?? 1
-      const bsTag = staminaLabel(bStam)
       const bTrait = i ? null : batterTrait(t.players[index], index)
-      const traitHtml = bTrait ? '<em class="trait-pill bat" title="' + bTrait.tip + '">' + bTrait.label + '</em>' : ''
-      const conf = i
+      const meta = i
         ? ''
-        : '<div class="stat-line"><span class="conf" title="Confidence"><i style="width:' + Math.round(cVal * 100) + '%"></i></span><em class="stat-tag ' + cTag.toLowerCase() + '">' + cTag + '</em><span class="stamina bat-stam" title="Batter stamina ' + Math.round(bStam * 100) + '%"><i style="width:' + Math.round(bStam * 100) + '%"></i></span><em class="stat-tag ' + bsTag.toLowerCase() + '">' + bsTag + '</em>' + traitHtml + '</div>'
+        : '<span class="sb-meta">' +
+          '<span class="sb-meter" title="Confidence: ' + cTag + ' (' + Math.round(cVal * 100) + '%)"><i style="width:' + Math.round(cVal * 100) + '%"></i></span>' +
+          '<span class="sb-meter stam" title="Batter stamina ' + Math.round(bStam * 100) + '%"><i style="width:' + Math.round(bStam * 100) + '%"></i></span>' +
+          (bTrait ? '<em class="trait-pill bat" title="' + bTrait.tip + '">' + bTrait.label + '</em>' : '') +
+          '</span>'
       return (
-        '<div class="playerName">' +
-        t.players[index] +
-        (i ? '' : ' *') +
-        ' <strong>' +
-        b.runs +
-        '</strong> <small>' +
-        b.balls +
-        '</small>' + conf + '</div>'
+        '<div class="sb-bat' + (i ? '' : ' striker') + '">' +
+        '<span class="sb-name">' + t.players[index] + (i ? '' : '<em>*</em>') + '</span>' +
+        '<span class="sb-fig"><strong>' + b.runs + '</strong><small>' + b.balls + '</small></span>' +
+        meta +
+        '</div>'
       )
     })
     .join('')
-  const last = s.history
-    .slice(-6)
+  const last = currentOverBalls(s)
     .map(
       (k) =>
         '<i class="' +
@@ -67,32 +89,29 @@ export function scoreboard(s, t, opp, limit, target, practice = false, test = fa
   const stamVal = s.bowling?.[s.bowler]?.stamina ?? 1
   const stam = Math.round(stamVal * 100)
   const sTag = staminaLabel(stamVal)
-  const stamHtml = '<div class="stat-line"><span class="stamina" title="Bowler stamina ' + stam + '%"><i style="width:' + stam + '%"></i></span><em class="stat-tag ' + sTag.toLowerCase() + '">' + sTag + '</em><em class="trait-pill bowl" title="' + bwTrait.tip + '">' + bwTrait.label + '</em></div>'
   const pVal = Math.round(s.pressure || 0)
   const pTag = pressureLabel(pVal)
   const pressureHtml = !practice && pTag
-    ? '<div class="pressure-meter" title="Field pressure from dots &amp; wickets"><span class="p-bar"><i style="width:' + pVal + '%"></i></span><em>' + pTag + '</em></div>'
+    ? '<div class="pressure-meter" title="Field pressure from dots and wickets"><span class="p-bar"><i style="width:' + pVal + '%"></i></span><em>' + pTag + '</em></div>'
     : ''
   board.innerHTML =
     '<div class="tvscore">' +
     t.flag +
-    ' ' +
-    t.code +
-    ' <strong>' +
-    s.score +
-    '/' +
-    s.wickets +
-    '</strong></div><div class="overs">' +
-    (s.superOver ? 'SO ' + s.superOver + ' <small>' + s.balls + '/6</small>' :
-      practice ? 'Practice' : test ? overText(s.balls) + ' <small>ov</small>' : overText(s.balls) + ' <small>/ ' + limit / 6 + ' OV</small>') +
-    '</div><div class="pair">' +
-    (done(s, limit, target) ? 'Innings complete' : pair) +
-    '</div><div class="bowler"><div class="bw-top">' +
-    opp.flag +
-    '<span>' + bowler + '</span></div>' + stamHtml +
-    '</div><div class="balls">' +
-    last +
-    '</div><div class="rate' + (s.freeHit ? ' freehit' : '') + '">' +
+    ' <span class="tv-code">' + t.code + '</span>' +
+    ' <strong>' + s.score + '/' + s.wickets + '</strong></div>' +
+    '<div class="overs">' +
+    (s.superOver ? '<span>SO ' + s.superOver + '</span><small>' + s.balls + '/6</small>'
+      : practice ? '<span>NETS</span><small>' + overText(s.balls) + ' OV</small>'
+      : test ? '<span>' + overText(s.balls) + '</span><small>OVERS</small>'
+      : '<span>' + overText(s.balls) + '</span><small>/ ' + limit / 6 + ' OV</small>') +
+    '</div>' +
+    '<div class="pair">' + (done(s, limit, target) ? '<span class="sb-done">Innings complete</span>' : pair) + '</div>' +
+    '<div class="bowler">' +
+    '<div class="bw-top">' + opp.flag + '<span class="bw-name">' + bowler + '</span></div>' +
+    '<div class="bw-meta"><span class="sb-meter stam" title="Bowler stamina: ' + sTag + ' (' + stam + '%)"><i style="width:' + stam + '%"></i></span><em class="trait-pill bowl" title="' + bwTrait.tip + '">' + bwTrait.label + '</em></div>' +
+    '</div>' +
+    '<div class="balls">' + last + '</div>' +
+    '<div class="rate' + (s.freeHit ? ' freehit' : '') + '">' +
     '<span>' + chase + '</span>' +
     (practice ? '' : '<small>PART ' + stand + (projected == null ? '' : ' · PROJ ' + projected) + '</small>') +
     pressureHtml +

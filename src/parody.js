@@ -157,10 +157,10 @@ function garbleWord(word) {
 export function parodyName(fullName = '') {
   const s = String(fullName).trim()
   if (!s) return ''
-  // Already classic format with single-letter initial or full name
-  const parts = s.split(/\s+/)
+  // Handle dotted initials with or without space (e.g. "R.Ponting" -> "R. Punting")
+  const norm = s.replace(/([A-Za-z])\.(?=[A-Za-z])/g, '$1. ')
+  const parts = norm.split(/\s+/)
   if (parts.length === 1) return garbleWord(parts[0])
-  // Classic EA Cricket 07 vibe: keep last surname parodied (and initial/first name light)
   const last = parts.pop()
   const prefix = parts.map((p) => (p.length <= 2 ? p : garbleWord(p))).join(' ')
   return prefix + ' ' + garbleWord(last)

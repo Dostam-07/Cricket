@@ -310,6 +310,7 @@ export function innings(side) {
     curOverRuns: 0,
     curOverWickets: 0,
     history: [],
+    thisOver: [],
     shots: [],
     pitch: [],
     wear: 0,
@@ -324,6 +325,8 @@ export function ensureBowling(s) {
   if (!s.bowling) {
     s.bowling = Array.from({ length: 11 }, () => ({ balls: 0, runs: 0, wickets: 0, maidens: 0, overRuns: 0, stamina: 1 }))
   }
+  if (!s.history) s.history = []
+  if (!Array.isArray(s.thisOver)) s.thisOver = []
   if (!s.fow) s.fow = []
   if (!s.overRuns) s.overRuns = []
   if (!s.overWickets) s.overWickets = []
@@ -354,6 +357,7 @@ export function record(s, result) {
     bwl.runs++
     bwl.overRuns++
     s.history.push('Wd')
+    s.thisOver.push('Wd')
     return
   }
 
@@ -374,6 +378,7 @@ export function record(s, result) {
     if (result.angle !== undefined) s.shots.push({ angle: result.angle, runs: batRuns, out: '' })
     if (batRuns % 2) swap(s)
     s.history.push(batRuns ? 'Nb' + batRuns : 'Nb')
+    s.thisOver.push(batRuns ? 'Nb' + batRuns : 'Nb')
     return
   }
 
@@ -406,7 +411,10 @@ export function record(s, result) {
       }
       swap(s)
     }
-    s.history.push(byeRuns ? 'B' + byeRuns : 0)
+    const byeMark = byeRuns ? 'B' + byeRuns : 0
+    s.history.push(byeMark)
+    if (s.balls % 6 === 0) s.thisOver = []
+    else s.thisOver.push(byeMark)
     return
   }
 
@@ -490,7 +498,10 @@ export function record(s, result) {
     }
     swap(s)
   }
-  s.history.push(effectiveOut ? 'W' : runs)
+  const mark = effectiveOut ? 'W' : runs
+  s.history.push(mark)
+  if (s.balls % 6 === 0) s.thisOver = []
+  else s.thisOver.push(mark)
 }
 
 export const overText = (n) => Math.floor(n / 6) + '.' + (n % 6)
@@ -683,7 +694,7 @@ export function contactModel(ball, shot, level) {
   const loft = shot?.type === 1,
     block = shot?.type === 2
   const foot = shot?.foot || 'auto'
-  const settled = 0.76 + 0.5 * clamp(ball.conf ?? 0.4, 0.15, 1)
+  const settled = 0.82 + 0.3 * clamp(ball.conf ?? 0.4, 0.15, 1)
   const effort = shotPower(shot) - 100
   const margin =
     (shot?.advance ? 0.86 : 1) *
@@ -926,7 +937,7 @@ export function resolve(ball, shot, level) {
               : edged
                 ? (Math.abs(angle) > 2.92 ? 0.035 : 0.34) + Math.random() * 0.22
                 : loft
-                  ? 0.54 + (0.88 - quality) * 0.46
+                  ? 0.48 + (0.88 - quality) * 0.5
                   : quality < 0.26
                     ? 0.26
                     : -0.055 + 0.085 * quality
@@ -952,16 +963,16 @@ export function resolve(ball, shot, level) {
   const rawSpeed = block
     ? 5.2
     : edged
-      ? 11 + (ball.speed || 125) * 0.085
+      ? 10.5 + (ball.speed || 125) * 0.08
       : topEdge
-        ? 11 + quality * 18
+        ? 10.5 + quality * 15.5
         : loft || style === 'helicopter' || style === 'scoop' || style === 'uppercut'
-          ? 14 + quality * 23 + power
-          : 11.5 + quality * 24.5 + power
-  const gradeScale = block ? 1 : grade === 'Perfect' ? 1.035 : grade === 'Good' ? 1 : 0.93
-  const speed = clamp(rawSpeed * gradeScale * (edged || topEdge ? 1 : 1 + effort * 0.007), 4.5, 44)
+          ? 12.8 + quality * 19.6 + power * 0.72
+          : 10.2 + quality * 20.4 + power * 0.68
+  const gradeScale = block ? 1 : grade === 'Perfect' ? 1.04 : grade === 'Good' ? 0.99 : 0.9
+  const speed = clamp(rawSpeed * gradeScale * (edged || topEdge ? 1 : 1 + effort * 0.007), 4.5, 39)
   // Backspin on crisp lofted drives adds realistic hang time & carry
-  const flightSpin = sliceSpin || (loft && quality > 0.68 ? -1.4 : 0)
+  const flightSpin = sliceSpin || (loft && quality > 0.72 ? -1.05 : 0)
 
   // Rich EA Cricket 07 + T20 creative stroke naming matrix
   const absA = Math.abs(angle)
@@ -1043,7 +1054,7 @@ export function resolve(ball, shot, level) {
 export function trace(at, angle, elevation, speed, spinRate = 0, surface = 'normal', opts = {}) {
   const rope = opts.radius || radius
   const dt = 1/120
-  const friction = ['dry','dusty'].includes(surface) ? 2.65 : ['damp','green'].includes(surface) ? 3.85 : 3.15
+  const friction = ['dry','dusty'].includes(surface) ? 3.1 : ['damp','green'].includes(surface) ? 4.35 : 3.65
   let [x,y,z] = at
   let vx = Math.sin(angle)*speed*Math.cos(elevation)
   let vz = -Math.cos(angle)*speed*Math.cos(elevation)
@@ -1062,9 +1073,9 @@ export function trace(at, angle, elevation, speed, spinRate = 0, surface = 'norm
     } else {
       // Drag opposes the velocity. The lateral and lift terms are
       // perpendicular to it, so the spin force does no work.
-      const drag = 0.0034*Math.hypot(horizontal,vy)
+      const drag = 0.0056*Math.hypot(horizontal,vy)
       const lateral = spinRate*0.42
-      const lift = Math.max(0, Math.min(2.1, -spinRate*0.95)) * Math.min(1,horizontal/20)
+      const lift = Math.max(0, Math.min(1.45, -spinRate*0.65)) * Math.min(1,horizontal/20)
       const len = Math.max(0.01,horizontal)
       const ax = -vx*drag - vz/len*lateral - vx/len*lift*vy/len
       const az = -vz*drag + vx/len*lateral - vz/len*lift*vy/len

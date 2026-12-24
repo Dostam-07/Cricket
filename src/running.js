@@ -29,7 +29,7 @@ export function runnerAt(r, t) {
   const i = r.log.findIndex(([time]) => time >= t)
   return r.log[i < 0 ? r.log.length - 1 : i][1]
 }
-export function settle(r, res, needed = Infinity) {
+export function settle(r, res, needed = Infinity, throwEnd = 'keeper') {
   if (res.out) return
   if (res.byes) {
     if (res.runs >= 4) return
@@ -44,6 +44,8 @@ export function settle(r, res, needed = Infinity) {
   res.runs = Math.min(r.banked, needed)
   if (r.banked >= needed || !r.active || r.fraction < 0.033 || r.fraction > 0.969) return
   res.out = 'Run out'
-  // The return is to the keeper. The player approaching that end is at risk.
-  res.partnerOut = Boolean((r.banked % 2 === 0) !== r.returning)
+  // Target end defaults to the keeper; choosing 'bowler' targets the opposite stumps.
+  res.partnerOut = throwEnd === 'bowler'
+    ? Boolean((r.banked % 2 === 0) === r.returning)
+    : Boolean((r.banked % 2 === 0) !== r.returning)
 }

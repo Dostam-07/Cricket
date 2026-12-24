@@ -8,12 +8,22 @@ export function scoreContext(s, limit, target, test) {
   return { stand, projected }
 }
 
+export function confLabel(conf = 0.4) {
+  return conf >= 0.78 ? 'FEARLESS' : conf >= 0.56 ? 'CONFIDENT' : conf >= 0.36 ? 'SETTLED' : 'NERVY'
+}
+export function staminaLabel(stamina = 1) {
+  return stamina >= 0.8 ? 'FRESH' : stamina >= 0.62 ? 'STEADY' : 'TIRED'
+}
 export function scoreboard(s, t, opp, limit, target, practice = false, test = false) {
   const board = document.getElementById('board')
   const pair = [s.striker, s.partner]
     .map((index, i) => {
       const b = s.batters[index]
-      const conf = i ? '' : '<span class="conf" title="Confidence"><i style="width:' + Math.round((b.conf ?? 0.4) * 100) + '%"></i></span>'
+      const cVal = b.conf ?? 0.4
+      const cTag = confLabel(cVal)
+      const conf = i
+        ? ''
+        : '<div class="stat-line"><span class="conf" title="Confidence"><i style="width:' + Math.round(cVal * 100) + '%"></i></span><em class="stat-tag ' + cTag.toLowerCase() + '">' + cTag + '</em></div>'
       return (
         '<div class="playerName">' +
         t.players[index] +
@@ -46,8 +56,10 @@ export function scoreboard(s, t, opp, limit, target, practice = false, test = fa
         ? 'NEED ' + Math.max(0, target - s.score) + ' OFF ' + (limit - s.balls)
         : 'RR ' + ((6 * s.score) / Math.max(1, s.balls)).toFixed(2)
   const bowler = opp.players[s.bowler]
-  const stam = Math.round(((s.bowling?.[s.bowler]?.stamina ?? 1) * 100))
-  const stamHtml = '<span class="stamina" title="Bowler stamina ' + stam + '%"><i style="width:' + stam + '%"></i></span>'
+  const stamVal = s.bowling?.[s.bowler]?.stamina ?? 1
+  const stam = Math.round(stamVal * 100)
+  const sTag = staminaLabel(stamVal)
+  const stamHtml = '<div class="stat-line"><span class="stamina" title="Bowler stamina ' + stam + '%"><i style="width:' + stam + '%"></i></span><em class="stat-tag ' + sTag.toLowerCase() + '">' + sTag + '</em></div>'
   board.innerHTML =
     '<div class="tvscore">' +
     t.flag +
@@ -224,5 +236,17 @@ export function inset(r) {
           ? r.banked + ' SAFE'
           : 'CALL A RUN') +
     '</div>'
+  )
+}
+export function throwInset(end = 'keeper') {
+  const k = end === 'keeper'
+  return (
+    '<div class="mini throw-mini">' +
+    '<span class="crease-mark keeper' + (k ? ' active' : '') + '"></span>' +
+    '<span class="crease-mark bowler' + (!k ? ' active' : '') + '"></span>' +
+    '<span class="end-lbl k' + (k ? ' active' : '') + '">KP</span>' +
+    '<span class="end-lbl b' + (!k ? ' active' : '') + '">BW</span>' +
+    '</div>' +
+    '<div class="call throw-call">THROW: <b>' + (k ? 'KEEPER' : 'BOWLER') + '</b> · <kbd>↑</kbd><kbd>↓</kbd></div>'
   )
 }

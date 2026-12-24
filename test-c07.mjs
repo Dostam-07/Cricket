@@ -15,7 +15,9 @@ import {
   innings,
   record,
 } from './src/cricket.js'
-import { manhattanChart, wormChart, hawkEyeBadge, wagonWheel } from './src/broadcast.js'
+import { manhattanChart, wormChart, hawkEyeBadge, wagonWheel, confLabel, staminaLabel, throwInset } from './src/broadcast.js'
+import { settle } from './src/running.js'
+import { shotFor } from './src/director.js'
 import { batCameras, bowlCameras, getCamPreset, defaultCamPrefs } from './src/cameras.js'
 import { buildUp, announceToss, announceBreak, announceResult } from './src/commentary.js'
 import { speak, toggleVoice, voiceEnabled } from './src/voice.js'
@@ -332,4 +334,31 @@ test('creative shots (scoop, helicopter, reverse, uppercut) and new deliveries (
   } finally {
     Math.random = fixed
   }
+})
+
+test('Batch B: status word badges, throw-end run-out targeting, and catch camera cut', () => {
+  assert.equal(confLabel(0.85), 'FEARLESS')
+  assert.equal(confLabel(0.6), 'CONFIDENT')
+  assert.equal(confLabel(0.42), 'SETTLED')
+  assert.equal(confLabel(0.2), 'NERVY')
+  assert.equal(staminaLabel(0.9), 'FRESH')
+  assert.equal(staminaLabel(0.7), 'STEADY')
+  assert.equal(staminaLabel(0.5), 'TIRED')
+  assert.match(throwInset('keeper'), /KEEPER/)
+  assert.match(throwInset('bowler'), /BOWLER/)
+
+  const resK = { runs: 0, out: '' }
+  settle({ banked: 0, fraction: 0.5, active: true, returning: false }, resK, Infinity, 'keeper')
+  assert.equal(resK.out, 'Run out')
+  assert.equal(resK.partnerOut, true)
+
+  const resB = { runs: 0, out: '' }
+  settle({ banked: 0, fraction: 0.5, active: true, returning: false }, resB, Infinity, 'bowler')
+  assert.equal(resB.out, 'Run out')
+  assert.equal(resB.partnerOut, false)
+
+  assert.equal(
+    shotFor({ batting: false, replay: false, phase: 'hit', catchQte: 'open', res: { out: 'Caught', pickup: 1.5 } }, { x: 10, z: -20 }),
+    'catch',
+  )
 })

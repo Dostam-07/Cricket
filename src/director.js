@@ -53,6 +53,9 @@ export class DeliveryTape {
 
 export function shotFor(g, ball) {
   if (g.replay && g.res?.out === 'Lbw' && g.phase !== 'run') return 'tracking'
+  if (!g.batting && !g.replay && g.phase === 'hit' && g.res?.out === 'Caught' && g.catchQte === 'open') {
+    return 'catch'
+  }
   if (g.camFollow !== false && g.phase === 'hit' && (!g.res.miss || g.res.byes)) {
     if (g.post > Math.min(0.18, g.res.pickup * 0.25)) {
       if (Math.hypot(ball.x, ball.z) > 56) return 'rope'

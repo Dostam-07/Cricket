@@ -73,6 +73,20 @@ Switch to **Whites** on the home screen for traditional kits and a red leather b
 
 ## Feature Gallery
 
+### Ashes 2009 Broadcast Visuals (Batch A)
+| Olive/Sage Turf, Cracked Pitch & Red Stumps | Whites & Cherry-Red Leather Ball |
+| :---: | :---: |
+| ![Ashes Broadcast Visuals](docs/media/ashes-look.jpg) | ![Whites Red Ball](docs/media/whites.jpg) |
+
+### Ashes 2009 Feel & HUD Pack (Batch B)
+| Spin Turn-Direction Wedge & Condition Cards | Match-Start Conditions & Status Word Badges |
+| :---: | :---: |
+| ![Spin Turn Wedge](docs/media/spin-wedge.jpg) | ![Conditions and Status Badges](docs/media/conditions-card.jpg) |
+
+| Manual Throw-End Choice (Up/Down) | Post-Swing Timing Needle Linger |
+| :---: | :---: |
+| ![Throw End Selection](docs/media/throw-end.jpg) | ![Timing Needle Linger](docs/media/timing-linger.jpg) |
+
 ### Phases 1-5: Feel, Rhythm Bowling, Skinned Rig & TV Score Bug
 | Dynamic Timing Meter & Skinned GLB Batter | Run-Up Rhythm Stride Bowling (J / Space) |
 | :---: | :---: |
@@ -142,7 +156,16 @@ Open the **Multiplayer** tab on the home screen to play **Local 2P (Pass & Play)
 
 ## Key Features
 
-- **Phases 1-5 Engine Architecture (55 Verified Checks):**
+- **Ashes 2009 Broadcast Visuals (Batch A):**
+  - **Natural Olive/Sage Turf & Cracked Pitch ([src/scene.js](src/scene.js)):** Desaturated olive/sage checkerboard mowing stripes with grain bump mapping, dusty cracked pitch corridor, heavier scuffed crease footmarks, and crisp white creases.
+  - **Boundary Cushions, Red Stumps & Leather Ball ([src/scene.js](src/scene.js)):** Instanced alternating yellow/navy triangular sponsor cushions (1 draw call), red-striped stumps, cherry-red ball with gold seam in Whites / pearly-white with crimson seam in Colours, toned-down aerodynamic trail, and clean run-up PiP framing clearing the umpire hat.
+- **Ashes 2009 Feel & HUD Pack (Batch B):**
+  - **Spin Turn-Direction Wedge ([src/scene.js](src/scene.js)):** 3D triangular wedge on the pitch cursor showing turn direction for spin variations (Leg break, Googly, Doosra, Off break, Carrom, Slider, Zooter, Teesra).
+  - **Post-Swing Timing Needle Linger ([src/main.js](src/main.js)):** Keeps the needle bar visible briefly above CALL A RUN after contact with the exact PERFECT / GOOD / EARLY / LATE readout.
+  - **Low Outfield Catch Camera & Grass Ring ([src/director.js](src/director.js), [src/scene.js](src/scene.js)):** Cuts behind the fielder during #catch-qte with a shrinking red-to-green timing ring on the grass under the ball.
+  - **Manual Throw-End Choice ([src/running.js](src/running.js), [src/broadcast.js](src/broadcast.js)):** Press ArrowUp/ArrowDown (or click the throw strip) during fielding throws to highlight and target KP (Keeper) vs BW (Bowler) stumps for run-outs.
+  - **Status Word Badges & Condition Cards ([src/broadcast.js](src/broadcast.js), [src/main.js](src/main.js)):** Score bug tags (FEARLESS / CONFIDENT / SETTLED / NERVY and FRESH / STEADY / TIRED) plus an innings-start conditions banner (SUNSET / DAYLIGHT / NIGHT, temperature, surface, DAY 1-5).
+- **Phases 1-5 Engine Architecture (56 Verified Checks):**
   - **Feel & Timing (src/feel.js):** Graded 42-56 ms **hit-stop** + directional camera shake on clean contact (never on edges/misses), **Ashes-style shot & footwork selection** (1-8 choose shot, Q foot, Space times it), live **Early / Good / Perfect / Late** meter synced to contactModel(), and **run-up rhythm bowling** (J stride taps scale release accuracy).
   - **Skinned GLB Characters (src/rig.js, src/assets/player.glb):** THREE.AnimationMixer weighted skeleton with clip cross-fading (crossFadeTo(next, 0.15)) and aligned 3-stage shots (backlift -> swing -> follow-through).
   - **Camera Director & Replay Tape (src/director.js):** Shots for batting, run-up, ball-follow, fielder chase, boundary rope, slow-mo replay (DeliveryTape records & interpolates real transforms), and **LBW Hawk-Eye tracking** with pitch/impact/stumps markers; **TV score bug** shows live **partnership** and **projected score**.
@@ -196,7 +219,7 @@ Gamepads using the standard W3C mapping are also supported (left stick/D-pad to 
 npm run build   # Builds multi-file dist/ + standalone Powerplay-International.html
 npm run dev     # Builds and serves dist/ at http://localhost:4173
 npm run mp      # Starts the WebSocket server for Online 1v1 multiplayer
-npm test        # Runs unit tests (55 passing checks)
+npm test        # Runs unit tests (56 passing checks)
 node verify.cjs # Runs deterministic end-to-end match verification in Chrome
 npm run preview # Runs a short real-time Chrome smoke test
 node verify.cjs # One-over match in installed Chrome, including graphics and replay
@@ -237,6 +260,6 @@ node verify.cjs # One-over match in installed Chrome, including graphics and rep
 │   ├── tokens.css               # Unified design token layer
 │   ├── polish.css               # Broadcast UI polish, mode pill rail, Nets panel, walkthrough card
 │   └── template.html / *.css    # Layout shell and broadcast styling
-└── test*.mjs                    # Node unit tests (55 passing checks)
+└── test*.mjs                    # Node unit tests (56 passing checks)
 ```
 #

@@ -42,61 +42,67 @@ function stadium(scene) {
   }
   const flat = (color, map) => new T.MeshBasicMaterial({ color, map: map || null, side: T.DoubleSide })
 
-  // Richer mowed outfield grass with subtle checkerboard + 30-yard circle + infield sheen
+  // Natural Ashes-style desaturated olive/sage mowed checkerboard turf
   const grass = texture(2048, 2048, (c, w, h) => {
-    c.fillStyle = '#5e8e30'
+    c.fillStyle = '#537331'
     c.fillRect(0, 0, w, h)
     for (let i = 0; i < 24; i++) {
-      c.fillStyle = i % 2 ? '#4d7a25' : '#659836'
+      c.fillStyle = i % 2 ? '#49682a' : '#5e7f37'
       c.fillRect(0, (i * h) / 24, w, h / 24)
-      c.fillStyle = i % 2 ? '#b4dc631e' : '#213f0f18'
+      c.fillStyle = i % 2 ? 'rgba(218, 232, 165, 0.08)' : 'rgba(22, 36, 12, 0.09)'
       c.fillRect((i * w) / 24, 0, w / 24, h)
     }
     // Concentric subtle broadcast ring sheen
     for (let r = 900; r > 180; r -= 110) {
-      c.strokeStyle = r % 220 === 0 ? 'rgba(255,255,220,0.035)' : 'rgba(10,30,5,0.035)'
+      c.strokeStyle = r % 220 === 0 ? 'rgba(240,242,210,0.032)' : 'rgba(14,28,8,0.035)'
       c.lineWidth = 48
       c.beginPath()
       c.arc(1024, 1024, r, 0, 2 * pi)
       c.stroke()
     }
-    speckle(c, w, h, 460000, 0.065)
+    speckle(c, w, h, 460000, 0.07)
     // 30-yard Powerplay circle
-    c.strokeStyle = '#ffffffd4'
-    c.lineWidth = 2.4
+    c.strokeStyle = '#f8f9f0de'
+    c.lineWidth = 2.6
     c.setLineDash([12, 10])
     c.beginPath()
     c.roundRect(668, 531, 712, 986, 356)
     c.stroke()
     c.setLineDash([])
-    // Square area
+    // Square area with subtle neighbouring practice strips
     c.translate(1024, 1024)
-    c.fillStyle = '#9aa16344'
+    c.fillStyle = 'rgba(154, 156, 104, 0.34)'
     c.fillRect(-86, -167, 172, 334)
     for (let i = -1; i <= 1; i += 2) {
-      c.fillStyle = '#b4b17b48'
+      c.fillStyle = 'rgba(176, 168, 122, 0.38)'
       c.fillRect(43 * i - 18, -166, 36, 332)
-      c.strokeStyle = '#75853b'
+      c.strokeStyle = '#6c773e'
       c.lineWidth = 2
       c.strokeRect(43 * i - 18, -166, 36, 332)
     }
     c.translate(-86, -167)
-    speckle(c, 172, 334, 19000, 0.05)
+    speckle(c, 172, 334, 19000, 0.06)
     c.translate(86, 167)
-    c.fillStyle = '#ffffff0d'
+    c.fillStyle = '#ffffff0a'
     c.beginPath()
     c.arc(0, 0, 911, 0, 2 * pi)
     c.fill()
   })
 
-  // High-frequency turf micro-detail for telephoto zoom sharpness
+  // High-frequency turf micro-detail for telephoto zoom sharpness & subtle sunlight bump
   const grain = texture(384, 384, (c, w, h) => {
-    c.fillStyle = '#eeeeda'
+    c.fillStyle = '#eae8d2'
     c.fillRect(0, 0, w, h)
-    speckle(c, w, h, 75000, 0.14)
+    speckle(c, w, h, 75000, 0.16)
   })
   grain.repeat.set(38, 38)
-  const baseMat = new T.MeshStandardMaterial({ map: grass, roughness: 0.92, metalness: 0.02 })
+  const baseMat = new T.MeshStandardMaterial({
+    map: grass,
+    bumpMap: grain,
+    bumpScale: 0.032,
+    roughness: 0.94,
+    metalness: 0.01,
+  })
   const base = mesh(new T.PlaneGeometry(156, 156), baseMat)
   base.rotation.x = -pi / 2
   base.receiveShadow = true
@@ -106,38 +112,42 @@ function stadium(scene) {
       'uniform sampler2D grain;\n' +
       shader.fragmentShader.replace(
         '#include <map_fragment>',
-        '#include <map_fragment>\ndiffuseColor.rgb *= 0.74 + 0.35 * texture2D(grain,vMapUv*52.0).rgb;',
+        '#include <map_fragment>\ndiffuseColor.rgb *= 0.78 + 0.30 * texture2D(grain,vMapUv*52.0).rgb;',
       )
   }
 
-  // Detailed cricket pitch with popping creases, return creases, footmarks & wear patches
+  // Dusty cracked Ashes-style pitch with jagged corridor cracks, scuffed footmarks & crisp creases
   const pitch = texture(512, 2048, (c, w, h) => {
-    c.fillStyle = '#d4bc96'
+    c.fillStyle = '#cbb38a'
     c.fillRect(0, 0, w, h)
-    for (let i = 0; i < 6000; i++) {
-      c.fillStyle = Math.random() > 0.5 ? '#94633814' : '#fae2b816'
+    for (let i = 0; i < 6400; i++) {
+      c.fillStyle = Math.random() > 0.48 ? 'rgba(116, 82, 46, 0.085)' : 'rgba(232, 214, 174, 0.09)'
       c.fillRect(Math.random() * w, Math.random() * h, Math.random() * 11, Math.random() * 170)
     }
-    // Subtle cracks down the center
-    c.strokeStyle = 'rgba(72,48,22,0.12)'
-    for (let i = 0; i < 90; i++) {
-      const cx = 80 + Math.random() * 352, cy = 200 + Math.random() * 1640
-      c.lineWidth = 0.8 + Math.random() * 1.4
+    // Fine jagged cracks along the middle batting corridor
+    for (let i = 0; i < 140; i++) {
+      let cx = 74 + Math.random() * 364, cy = 180 + Math.random() * 1680
+      c.strokeStyle = i % 3 === 0 ? 'rgba(58, 36, 16, 0.24)' : 'rgba(72, 48, 22, 0.14)'
+      c.lineWidth = i % 4 === 0 ? 1.5 : 0.9
       c.beginPath()
       c.moveTo(cx, cy)
-      c.lineTo(cx + (Math.random() - 0.5) * 28, cy + Math.random() * 55)
+      for (let seg = 0; seg < 3; seg++) {
+        cx += (Math.random() - 0.5) * 18
+        cy += 10 + Math.random() * 24
+        c.lineTo(cx, cy)
+      }
       c.stroke()
     }
-    // Footmarks at both creases
-    for (let y of [196, h - 196]) {
-      for (let i = 0; i < 420; i++) {
-        c.fillStyle = '#5c381414'
+    // Heavier scuffed dark-brown footmarks around both popping creases
+    for (let y of [210, h - 210]) {
+      for (let i = 0; i < 620; i++) {
+        c.fillStyle = i % 5 === 0 ? 'rgba(66, 40, 16, 0.18)' : 'rgba(92, 56, 20, 0.095)'
         c.beginPath()
         c.ellipse(
-          256 + Math.random() * 170 - 85,
-          y + Math.random() * 180 - 90,
-          Math.random() * 11,
-          Math.random() * 24,
+          256 + Math.random() * 210 - 105,
+          y + Math.random() * 220 - 110,
+          Math.random() * 12,
+          Math.random() * 28,
           Math.random(),
           0,
           2 * pi,
@@ -145,17 +155,23 @@ function stadium(scene) {
         c.fill()
       }
     }
-    speckle(c, w, h, 145000, 0.11)
+    speckle(c, w, h, 165000, 0.13)
     for (let i = 0; i < 2; i++) {
-      c.fillStyle = '#fffef5'
-      c.fillRect(0, 230, 512, 7)
-      c.fillRect(93, 119, 326, 6)
-      for (let x of [93, 412]) c.fillRect(x, 0, 7, 232)
+      c.fillStyle = '#fffef7'
+      c.fillRect(0, 230, 512, 8)
+      c.fillRect(93, 119, 326, 7)
+      for (let x of [93, 412]) c.fillRect(x, 0, 8, 232)
       c.translate(w, h)
       c.rotate(pi)
     }
   })
-  const stripMat = new T.MeshStandardMaterial({ map: pitch, roughness: 0.94, metalness: 0.0 })
+  const stripMat = new T.MeshStandardMaterial({
+    map: pitch,
+    bumpMap: pitch,
+    bumpScale: 0.04,
+    roughness: 0.95,
+    metalness: 0.0,
+  })
   const strip = mesh(new T.PlaneGeometry(3.42, 22.86), stripMat, 0, 0.009)
   strip.rotation.x = -pi / 2
   strip.receiveShadow = true
@@ -225,8 +241,29 @@ function stadium(scene) {
 
   const ring = (r1, r2, y, h, material) =>
     mesh(new T.CylinderGeometry(r2, r1, h, 128, 1, true), material, 0, y + h / 2)
-  // Crisp white boundary rope with glowing perimeter cushion
-  ring(65.85, 66.15, 0, 0.24, flat(0xfdf8e2))
+  // Crisp white boundary rope + Ashes-style instanced triangular sponsor cushions (1 draw call!)
+  ring(65.85, 66.15, 0, 0.24, flat(0xf6f3e6))
+  const cushionGeo = new T.CylinderGeometry(0.32, 0.32, 3.1, 3)
+  cushionGeo.rotateZ(pi / 2)
+  const cushionMat = new T.MeshStandardMaterial({ roughness: 0.62, metalness: 0.04 })
+  const cushionCount = 96
+  const cushions = new T.InstancedMesh(cushionGeo, cushionMat, cushionCount)
+  const cm = new T.Matrix4()
+  const cq = new T.Quaternion()
+  const cPos = new T.Vector3()
+  const cScale = new T.Vector3(1, 1, 1)
+  const cA = new T.Color(0xe5c137), cB = new T.Color(0x16396b)
+  for (let i = 0; i < cushionCount; i++) {
+    const a = (i / cushionCount) * pi * 2
+    cPos.set(Math.sin(a) * 66.28, 0.16, Math.cos(a) * 66.28)
+    cq.setFromAxisAngle(v(0, 1, 0), a)
+    cm.compose(cPos, cq, cScale)
+    cushions.setMatrixAt(i, cm)
+    cushions.setColorAt(i, i % 2 === 0 ? cA : cB)
+  }
+  cushions.instanceMatrix.needsUpdate = true
+  if (cushions.instanceColor) cushions.instanceColor.needsUpdate = true
+  scene.add(cushions)
 
   const advert = (name, bg, fg, count) => {
     const t = texture(1024, 80, (c) => {
@@ -489,7 +526,7 @@ function stadium(scene) {
       stump.castShadow = true
       if (z > 0) stumpsBat.push({ mesh: stump, baseX: x })
       for (let k = 0; k < 3; k++)
-        mesh(new T.CylinderGeometry(0.0185, 0.0195, 0.087, 10), flat(0x194693), x, 0.2 + 0.18 * k, z)
+        mesh(new T.CylinderGeometry(0.0185, 0.0195, 0.087, 10), flat(0xb8242e), x, 0.2 + 0.18 * k, z)
     }
     for (const x of [-0.05, 0.05])
       mesh(new T.BoxGeometry(0.112, 0.025, 0.022), wood, x, 0.738, z).name = 'bail' + Math.sign(z)
@@ -620,14 +657,14 @@ export function makeScene(container, initial = 'Balanced') {
   scene.add(actors)
   const bails = scene.children.filter((o) => o.name === 'bail1')
 
-  // Raised leather cricket ball with seam
+  // Realistic high-contrast leather cricket ball (no bloated neon glow)
   const ball = new T.Mesh(
     new T.SphereGeometry(0.082, 24, 16),
-    new T.MeshStandardMaterial({ color: 0xffffff, emissive: 0x8a8a8a, roughness: 0.28, metalness: 0.08 }),
+    new T.MeshStandardMaterial({ color: 0xf7f5ef, emissive: 0x2c2c28, roughness: 0.24, metalness: 0.1 }),
   )
   const seam = new T.Mesh(
-    new T.TorusGeometry(0.082, 0.007, 8, 28),
-    new T.MeshStandardMaterial({ color: 0xa75d56, roughness: 0.6 }),
+    new T.TorusGeometry(0.082, 0.0085, 8, 28),
+    new T.MeshStandardMaterial({ color: 0x9b1f24, roughness: 0.52 }),
   )
   const outline = new T.Mesh(ball.geometry, new T.MeshBasicMaterial({ color: 0x182437, side: T.BackSide }))
   outline.scale.setScalar(1.15)
@@ -752,6 +789,37 @@ export function makeScene(container, initial = 'Balanced') {
   targetCore.rotation.x = -pi / 2
   scene.add(targetCore)
 
+  // Ashes-style 3D spin turn-direction wedge pointing which way the ball will turn after bounce
+  const wedgeShape = new T.Shape()
+  wedgeShape.moveTo(0, 0.34)
+  wedgeShape.lineTo(-0.22, 1.38)
+  wedgeShape.lineTo(0.22, 1.38)
+  wedgeShape.closePath()
+  const turnWedgeGeo = new T.ShapeGeometry(wedgeShape)
+  turnWedgeGeo.rotateX(pi / 2)
+  const turnWedge = new T.Mesh(
+    turnWedgeGeo,
+    new T.MeshBasicMaterial({ color: 0xbcff33, side: T.DoubleSide, transparent: true, opacity: 0.56, depthWrite: false }),
+  )
+  turnWedge.visible = false
+  scene.add(turnWedge)
+
+  // Ashes-style glowing 3D grass timing ring under descending aerial catches
+  const catchRing = new T.Mesh(
+    new T.RingGeometry(0.55, 0.85, 36),
+    new T.MeshBasicMaterial({ color: 0xff5a6a, side: T.DoubleSide, transparent: true, opacity: 0.88, depthWrite: false }),
+  )
+  catchRing.rotation.x = -pi / 2
+  catchRing.visible = false
+  scene.add(catchRing)
+  const catchCore = new T.Mesh(
+    new T.RingGeometry(0.16, 0.32, 24),
+    new T.MeshBasicMaterial({ color: 0xffffff, side: T.DoubleSide, transparent: true, opacity: 0.7, depthWrite: false }),
+  )
+  catchCore.rotation.x = -pi / 2
+  catchCore.visible = false
+  scene.add(catchCore)
+
   // EA Cricket 07 style 3D hitting arc group (ground wedge + distance ring + rising parabolic loft arc)
   const hitArc = new T.Group()
   const wedgeGeo = new T.CircleGeometry(14, 24, pi / 2 - 0.3, 0.6)
@@ -846,9 +914,9 @@ export function makeScene(container, initial = 'Balanced') {
     ].join()
     if (id === prevKey) return
     prevKey = id
-    ball.material.color.setHex(batting.whites ? 0xa6091c : 0xffffff)
-    ball.material.emissive.setHex(batting.whites ? 0x350003 : 0x8e8e8e)
-    seam.material.color.setHex(batting.whites ? 0xffd09a : 0x843f2b)
+    ball.material.color.setHex(batting.whites ? 0xb51226 : 0xf7f5ef)
+    ball.material.emissive.setHex(batting.whites ? 0x240207 : 0x30302b)
+    seam.material.color.setHex(batting.whites ? 0xf2d194 : 0x9b1f24)
     for (const player of [bat,non,...(def || [])]) {
       if (!player) continue
       player.disposed = true
@@ -1051,8 +1119,8 @@ export function makeScene(container, initial = 'Balanced') {
       shadow.position.set(ball.position.x, 0.019, ball.position.z)
       shadow.material.opacity = clamp(0.5 - ball.position.y * 0.04, 0.08, 0.48)
       trail.geometry.setFromPoints(points)
-      trail.material.opacity = flight ? 0.68 : 0.45
-      trail.material.color.setHex(decided && res.runs >= 4 && !res.out ? 0xbeff43 : 0xfff7d7)
+      trail.material.opacity = flight ? 0.34 : 0.26
+      trail.material.color.setHex(decided && res.runs >= 4 && !res.out ? 0xe7ff9e : 0xf7f3e4)
       trail.frustumCulled = false
     }
 
@@ -1301,6 +1369,33 @@ export function makeScene(container, initial = 'Balanced') {
     marker.position.copy(target.position)
     marker.scale.setScalar(1.12 + Math.sin(time * 5) * 0.09)
 
+    // Spin turn-direction wedge aligned with real turn math in cricket.js
+    const showTurn = target.visible && !g.pace && !batting
+    turnWedge.visible = showTurn
+    if (showTurn) {
+      const mIdx = d ? d.mode : g.mode
+      const st = g.bowler?.style || 'off'
+      const baseT = ['leg', 'sla'].includes(st) ? 1 : -1
+      const tDir = baseT * (mIdx === 2 || mIdx === 7 ? -1 : mIdx === 1 ? 0.25 : mIdx === 4 ? -0.7 : mIdx === 6 ? 0.45 : 1)
+      turnWedge.position.set(target.position.x, 0.028, curZ)
+      turnWedge.rotation.y = tDir * 0.55
+      turnWedge.scale.setScalar(0.8 + Math.min(0.65, Math.abs(tDir) * 0.55))
+      turnWedge.material.color.setHex(curColor)
+    }
+
+    // Glowing grass ring shrinking under an open diving catch cue
+    const showCatchRing = !batting && !replay && phase === 'hit' && res?.out === 'Caught' && g.catchQte === 'open'
+    catchRing.visible = catchCore.visible = showCatchRing
+    if (showCatchRing) {
+      const start = Math.max(0.05, res.pickup - 1.15)
+      const prog = clamp(((g.catchElapsed ?? post) - start) / Math.max(0.25, res.pickup - start), 0, 1)
+      const sweet = prog >= 0.56
+      catchRing.position.set(pickupPoint.x, 0.036, pickupPoint.z)
+      catchCore.position.set(pickupPoint.x, 0.035, pickupPoint.z)
+      catchRing.scale.setScalar(2.4 - prog * 1.45)
+      catchRing.material.color.setHex(sweet ? 0xbcff33 : 0xff5a6a)
+    }
+
     // Dynamic EA Cricket 07 cameras — separate saved preset for batting & bowling + height/zoom/follow!
     const preset = getCamPreset(batting, g.camera)
     const camId = preset.id
@@ -1328,6 +1423,15 @@ export function makeScene(container, initial = 'Balanced') {
       e = v(0.02, 2.95 - push * 1.35, -17 + push * 10)
       l = v(0, 0.49, 8.6)
       fov = 16 - push * 7
+    } else if (view === 'catch') {
+      // Dramatic low behind-the-fielder camera looking toward the descending catch & grass ring!
+      const fPos = def[res.fielder >= 0 ? res.fielder : 1].root.position
+      const outDir = v(fPos.x, 0, fPos.z).normalize()
+      if (outDir.lengthSq() < 0.01) outDir.set(0, 0, -1)
+      e = fPos.clone().addScaledVector(outDir, 5.8).add(v(0, 2.15, 0))
+      l = ballPos.clone().lerp(pickupPoint, 0.45)
+      l.y = Math.max(0.85, l.y * 0.85)
+      fov = 44
     } else if (view === 'slow') {
       e = v(11.8, 2.5, 2.2)
       l = v(0, 0.82, 8.2)
@@ -1509,8 +1613,9 @@ export function makeScene(container, initial = 'Balanced') {
       monitor.style.height = h + 'px'
       const focal = following ? bat.root : flight ? bat.root : def[10].root
       closeup.aspect = w / h
-      closeup.position.copy(focal.position).add(following ? v(12, 6, 6) : flight ? v(3.1, 1.57, -4.1) : v(1.36, 1.83, 5.17))
-      closeup.lookAt(focal.position.clone().add(v(0, following ? 0.5 : 0.69, 0)))
+      // Offset run-up PiP higher & wider so it never clips behind the umpire's wide-brimmed hat!
+      closeup.position.copy(focal.position).add(following ? v(12, 6, 6) : flight ? v(3.1, 1.57, -4.1) : v(2.65, 2.35, 3.65))
+      closeup.lookAt(focal.position.clone().add(v(0, following ? 0.5 : flight ? 0.69 : 0.98, 0)))
       closeup.fov = following ? 23 : 30
       closeup.updateProjectionMatrix()
       renderer.setScissorTest(true)

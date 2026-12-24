@@ -1,6 +1,6 @@
 import { strides, strideTap, releaseAt, releaseModel, impactHold, crowdBed } from './feel.js'
 import { newRun, advance, settle, callRun } from './running.js'
-import { scoreboard, inset, wagonWheel, pitchMap, manhattanChart, wormChart, hawkEyeBadge } from './broadcast.js'
+import { scoreboard, inset, throwInset, wagonWheel, pitchMap, manhattanChart, wormChart, hawkEyeBadge } from './broadcast.js'
 import { batCameras, bowlCameras, getCamPreset, defaultCamPrefs } from './cameras.js'
 import {teams,selectionScreen,orderTeam,bowlOrder,isPace,bowlingNames,roles} from './squads.js'
 import {pollPads} from './pad.js'
@@ -854,12 +854,32 @@ updateSaveBar()
 function testTotal(side) {
   return match.filter((a) => a.side === side).reduce((n, a) => n + a.score, 0)
 }
+function showConditions() {
+  const el = $('conditions')
+  if (!el) return
+  const vn = venues[venueIdx] || venues[0]
+  const pt = pitchTypes[pitchId] || pitchTypes.normal
+  const lightLabel = ['SUNSET', 'DAYLIGHT', 'NIGHT'][light] || 'DAYLIGHT'
+  const temp = [22, 26, 17][light] || 24
+  const day = test ? 'DAY ' + Math.min(5, Math.max(1, match.length)) : practice ? 'NETS' : 'DAY 1'
+  el.innerHTML =
+    '<div class="cond-head">' + vn.name.toUpperCase() + ' · ' + vn.city.toUpperCase() + '</div>' +
+    '<div class="cond-cards">' +
+    '<span><small>CONDITIONS</small><b>' + lightLabel + ' · ' + temp + '°C</b></span>' +
+    '<span><small>SURFACE</small><b>' + pt.label.toUpperCase() + '</b></span>' +
+    '<span><small>PITCH</small><b>' + day + '</b></span>' +
+    '</div>'
+  el.hidden = false
+  clearTimeout(showConditions._t)
+  showConditions._t = setTimeout(() => { el.hidden = true }, 4200)
+}
 function startInnings(i) {
   close()
   s = innings(i)
   if (test) target = match.length === 3 ? testTotal(1 - i) - testTotal(i) + 1 : 0
   else target = match.length ? match[0].score + 1 : 0
   match.push(s)
+  showConditions()
   ready()
 }
 function chooseBowler(){
@@ -1019,6 +1039,8 @@ function ready() {
     selection: 'ground',
     taps: [],
     hold: 0,
+    meterLinger: 0,
+    throwEnd: 'keeper',
     wear: s.wear || 0,
     milestone: 0,
     jumboText: (venues[venueIdx] || venues[0]).name.toUpperCase() + '|' + team(s.side).code + ' ' + s.score + '/' + s.wickets + '|' + overText(s.balls) + ' OV · ' + (pitchTypes[pitchId]?.label || 'Normal').toUpperCase(),
@@ -1102,9 +1124,10 @@ function ready() {
     say(buildLine, { mood: 'build', force: false })
   }
   if (mpMode === 'cpu' && !practice && !wt && s.balls === 0 && !s.history.length) {
-    if (g.batting && !tutBatDone) startWalkthrough('bat')
-    else if (!g.batting && !tutBowlDone) startWalkthrough('bowl')
+    if (g.batting && !tutBatDone) { show('conditions', false); startWalkthrough('bat') }
+    else if (!g.batting && !tutBowlDone) { show('conditions', false); startWalkthrough('bowl') }
   } else if (wt) {
+    show('conditions', false)
     renderWalkthrough()
   }
 }
@@ -1140,7 +1163,7 @@ function radar() {
     '<svg viewBox="0 0 140 162"><circle cx="70" cy="70" r="68" fill="#081932bf" stroke="#ffffffa6"/><circle cx="70" cy="70" r="' + ringR + '" fill="none" stroke="#ffffff68" stroke-dasharray="3 4"/><rect x="67" y="59" width="6" height="22" fill="#dccda7"/>' +
     (g.phase === 'hit' && (!g.res.miss || g.res.byes)
       ? '<path id="shot-path" fill="none" stroke="#bfff40" stroke-width="1.6"/>' +
-        '<rect x="12" y="141" width="116" height="18" rx="9" fill="#081932e8" stroke="#ffffff40" stroke-width="0.9"/><text id="return-label" x="70" y="153.5" font-size="9" font-weight="900" text-anchor="middle" fill="#fff" stroke="none"/>'
+        '<rect id="return-bg" x="18" y="141" width="104" height="18" rx="9" fill="#081932e8" stroke="#ffffff40" stroke-width="0.9" visibility="hidden"/><text id="return-label" x="70" y="153.5" font-size="9" font-weight="900" text-anchor="middle" fill="#fff" stroke="none"/>'
       : g.batting
       ? '<path d="M' +
         cx.toFixed(1) +
@@ -1226,7 +1249,11 @@ function trackRadar() {
   const home = r.overthrowStart ?? r.duration
   const label = g.post >= home ? '' : thrown ? 'RETURN' : gathered ? 'PICKUP' : ''
   const tag = $('return-label')
-  if (tag.textContent !== label) tag.textContent = label
+  const bg = $('return-bg')
+  if (tag.textContent !== label) {
+    tag.textContent = label
+    if (bg) bg.setAttribute('visibility', label ? 'visible' : 'hidden')
+  }
   let path = 'M70 79'
   if (gathered) {
     const [a, , b] = r.position(r.pickup)
@@ -1710,6 +1737,9 @@ function result() {
     if (milestoneLine) fx('milestone')
   }
   g.milestone = hitMilestone
+  g.meterLinger = 0
+  $('meter').classList.remove('linger')
+  show('meter', false)
   // Player celebrations run in 3D on the field (huddles, bat raises, fist pumps) without screen confetti spam.
   if ($('hawkeye-slot')) $('hawkeye-slot').innerHTML = ''
   g.wear = s.wear || 0
@@ -2409,6 +2439,12 @@ function attemptCatch() {
   hideCatchQte()
   return true
 }
+$('runners').addEventListener('pointerdown', (e) => {
+  if (!g || g.batting || g.phase !== 'hit' || !g.res?.throwing || g.res.out) return
+  e.preventDefault()
+  g.throwEnd = g.throwEnd === 'keeper' ? 'bowler' : 'keeper'
+  $('runners').innerHTML = throwInset(g.throwEnd)
+})
 $('catch-qte').addEventListener('pointerdown', (e) => {
   e.preventDefault()
   e.stopPropagation()
@@ -2594,6 +2630,11 @@ window.addEventListener('keydown', (e) => {
     return
   }
   if (keys[k]) action(keys[k])
+  if (g.phase === 'hit' && !g.batting && g.res?.throwing && !g.res.out && (k === 'ArrowUp' || k === 'ArrowDown')) {
+    g.throwEnd = k === 'ArrowUp' ? 'keeper' : 'bowler'
+    $('runners').innerHTML = throwInset(g.throwEnd)
+    return
+  }
   if (!g.batting && g.phase === 'ready' && ['ArrowUp', 'ArrowDown'].includes(k))
     g.length = clamp(g.length + (['ArrowUp', 'KeyW'].includes(k) ? 0.25 : -0.25), 1.2, 8.3)
   if (!g.batting && ['ArrowLeft', 'ArrowRight'].includes(k))
@@ -2727,7 +2768,15 @@ function tick(delta) {
         }
       }
       g.shot = g.savedShot
-      show('meter', false)
+      if (g.batting && g.shot && !g.replay && !g.res.wide) {
+        // Post-swing timing needle linger so the player reads exact Early/Late offset!
+        g.meterLinger = 1.9
+        $('meter').classList.add('linger')
+        const lbl = g.res.miss ? (g.res.out ? g.res.out.toUpperCase() : g.res.feedback) : g.res.grade
+        $('meter').lastElementChild.textContent = lbl.toUpperCase()
+      } else {
+        show('meter', false)
+      }
       changePhase('hit')
       g.hold = g.replay ? 0 : impactHold(g.res)
       g.impactDuration = g.hold
@@ -2772,13 +2821,22 @@ function tick(delta) {
         el.classList.toggle('sweet', cue.sweet)
       }
     }
+    if (g.meterLinger > 0) {
+      g.meterLinger = Math.max(0, g.meterLinger - dt)
+      if (g.meterLinger <= 0) {
+        $('meter').classList.remove('linger')
+        show('meter', false)
+      }
+    }
     if (g.runner && !g.replay && old < r.duration) {
       advance(g.runner, Math.min(g.post, r.duration), Math.min(g.post, r.duration) - old)
       $('runners').innerHTML = inset(g.runner)
+    } else if (!g.batting && !g.replay && r.throwing && !r.out && g.post < r.duration) {
+      $('runners').innerHTML = throwInset(g.throwEnd)
     }
     if (g.runner && !g.replay && !g.settled && g.post >= r.duration) {
       g.settled = true
-      settle(g.runner, r, target ? target - s.score : Infinity)
+      settle(g.runner, r, target ? target - s.score : Infinity, g.throwEnd || 'keeper')
     }
     if (!g.sounded && g.post >= decisionTime(r) && (!interactive || g.catchQte === 'caught')) {
       if (r.wide) fx('wide')

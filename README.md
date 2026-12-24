@@ -4,6 +4,15 @@ A 3D browser cricket game built with Three.js featuring aerodynamic ball physics
 
 ![Powerplay Cricket 07 Home Screen](docs/media/menu.jpg)
 
+## Powerplay HD (Phase 1 delivery stage)
+
+`npm run build` also produces `dist-hd/`: a streaming, multi-file HD renderer (no single-file limit). Phase 1 is a scripted delivery stage — one bowler, one batter, one keeper and one ground — built on the same core ball model as the main game.
+
+- `node tools/make-hd-player.mjs` regenerates the original code-authored humanoid (48 bones, 18.8k / 3.6k / 1.2k triangle LODs, PBR material slots, 9 animation clips) into `src/assets/hd/`.
+- Serve `dist-hd/` over HTTP (assets are fetched) and open it in Chrome: `Space` pause, `R` restart, `C` cycle cameras, LOD dropdown to swap LOD0/1/2.
+- `node tools/hd-capture.cjs` writes stills to `docs/hd/`; `node tools/hd-clip.cjs` writes the before/after clips to `docs/media/`.
+- Report: `docs/phase1-hd.md`; reference research: `docs/reference-study.md`; Phase 0 baseline: `docs/phase0-baseline.md`.
+
 ## Timing a delivery
 
 **Batting.** In Nets → Batting, press Q before the run-up to cycle Auto, Front and Back. Aim with the arrows, choose a stroke below and press Enter to start. Press Space in green to time the selected stroke. You can change the selection until you commit. For a straight loft, try front foot on a full ball, 2, then Space. S and the existing shot shortcuts still play directly.

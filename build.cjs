@@ -72,3 +72,22 @@ const kb = (f) => (fs.statSync(f).size / 1024).toFixed(0) + ' KB'
 console.log(
   `Built dist/ (index.html ${kb('dist/index.html')}, app.css ${kb('dist/app.css')}, app.js ${kb('dist/app.js')}) + Powerplay-International.html (${kb('Powerplay-International.html')})`,
 )
+
+// 4. Powerplay HD renderer (Phase 1 delivery stage) — streamed assets, multi-file only.
+ensure('dist-hd/assets')
+const hd = esbuild.buildSync({
+  entryPoints: ['src/hd/main.js'],
+  bundle: true,
+  minify: true,
+  write: false,
+  target: 'es2020',
+  legalComments: 'none',
+}).outputFiles[0].text
+fs.writeFileSync('dist-hd/app.js', hd)
+fs.writeFileSync('dist-hd/hd.css', read('src/hd/hd.css'))
+fs.writeFileSync('dist-hd/index.html', read('src/hd/template.html'))
+for (const lod of ['lod0', 'lod1', 'lod2']) {
+  const src = 'src/assets/hd/player-' + lod + '.glb'
+  if (fs.existsSync(src)) fs.copyFileSync(src, 'dist-hd/assets/player-' + lod + '.glb')
+}
+console.log(`Built dist-hd/ (app.js ${kb('dist-hd/app.js')}, player-lod0.glb ${kb('dist-hd/assets/player-lod0.glb')})`)

@@ -7,7 +7,9 @@
     "dev": "node dev.cjs",
     "mp": "node mp-server.cjs",
     "test": "node --test test.mjs test-running.mjs test-squads.mjs test-feel.mjs test-c07.mjs test-mp.mjs test-physics.mjs test-review.mjs test-super-over.mjs",
-    "preview": "node preview.cjs"
+    "preview": "node preview.cjs",
+    "hd-assets": "node tools/make-hd-player.mjs",
+    "hd": "node tools/hd-capture.cjs"
   },
   "dependencies": {
     "three": "0.174.0",

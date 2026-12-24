@@ -268,7 +268,7 @@ function updateCamera(t, dt, ballPos) {
       camCut = shot
       if (shot === 0) camPos.set(-2.4, 3.1, -19)
       if (shot === 1) camPos.set(-1.55, 1.95, -13.6)
-      if (shot === 2) camPos.set(12.5, 3.0, 3.2)
+      if (shot === 2) camPos.set(14.0, 3.6, 6.8)
     }
     if (shot === 0) {
       const k = clamp(t / T_GATHER)
@@ -283,18 +283,19 @@ function updateCamera(t, dt, ballPos) {
       camPos.y = lerp(1.95, 1.75, k)
       camLook.set(0, 1.05, 8.6)
     } else {
-      // follow camera: stays on the ball
+      // follow camera: starts with the batter in frame, then pans with the ball
       const target = ballPos || V(0, 1.2, 3)
-      camPos.x = 12.5
-      camPos.y = 3.0
-      camPos.z = 3.2 + (target.z - 6) * 0.35
-      camLook.copy(target)
+      const k = smooth(clamp((t - (T_CONTACT + 0.28)) / 1.5))
+      camPos.x = 14.0
+      camPos.y = 3.6
+      camPos.z = lerp(6.8, target.z * 0.8 + 2.2, k)
+      camLook.set(lerp(target.x * 0.45, target.x, k), lerp(1.0, Math.max(0.7, target.y), k), lerp(8.6, target.z, k))
     }
   }
   // Smooth the director camera except on cuts
   camera.position.copy(camPos)
   camera.lookAt(camLook)
-  camera.fov = camMode === 4 ? 30 : camMode === 1 ? 26 : camMode === 0 && t >= T_GATHER && t < T_CONTACT + 0.28 ? 24 : 30
+  camera.fov = camMode === 4 ? 30 : camMode === 1 ? 26 : camMode === 0 ? (t >= T_GATHER && t < T_CONTACT + 0.28 ? 24 : 32) : 30
   camera.updateProjectionMatrix()
 }
 

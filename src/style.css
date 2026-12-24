@@ -607,12 +607,13 @@ kbd {
   width: 100%;
   position: relative;
   border-radius: 6px;
-  background: linear-gradient(90deg, #f36d71, #ffc552 37%, #bafa42 46% 54%, #ffc552 63%, #f36d71);
+  background: linear-gradient(90deg, #f36d71, #ffc552 calc(50% - var(--window) - 7%),
+    #bafa42 calc(50% - var(--window)) calc(50% + var(--window)), #ffc552 calc(50% + var(--window) + 7%), #f36d71);
 }
 #meter div:after {
   content: '';
   position: absolute;
-  left: var(--pos, 0%);
+  left: calc(var(--pos, 0%) - 2.5px);
   border-radius: 4px;
   top: -4px;
   height: 19px;

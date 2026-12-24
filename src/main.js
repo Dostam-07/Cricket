@@ -1,3 +1,4 @@
+import { strides, strideTap, releaseAt, releaseModel, impactHold, crowdBed } from './feel.js'
 import { newRun, advance, settle, callRun } from './running.js'
 import { scoreboard, inset, wagonWheel, pitchMap, manhattanChart, wormChart, hawkEyeBadge } from './broadcast.js'
 import { batCameras, bowlCameras, getCamPreset, defaultCamPrefs } from './cameras.js'
@@ -7,6 +8,13 @@ import { icon } from './data.js'
 import {
   delivery,
   computerShot,
+  computerDelivery,
+  contactModel,
+  strokeFit,
+  idealContact,
+  gatherSeconds,
+  catchWindow,
+  decisionTime,
   resolve,
   field,
   fieldPresets,
@@ -33,7 +41,8 @@ import { initVoice, speak, stopSpeech, toggleVoice, setVoiceEnabled, voiceEnable
 import { net, defaultWsUrl } from './net.js'
 import { simulateMatch } from './simulation.js'
 import { makeScene } from './scene.js'
-import { unlock, toggle, muted, ambience, fx } from './audio.js'
+import { graphicsModes, graphicsPolicy } from './graphics.js'
+import { unlock, toggle, muted, ambience, fx, setCrowdBed, contactMix } from './audio.js'
 const $ = (id) => document.getElementById(id),
   show = (id, yes) => ($(id).hidden = !yes)
 const home = $('home'),
@@ -51,6 +60,14 @@ const save = (k, v) => {
   try {
     localStorage.setItem('pp-' + k, JSON.stringify(v))
   } catch {}
+}
+const graphics = graphicsPolicy(navigator)
+let graphicsMode = read('graphics', 'Auto')
+if (!graphicsModes.includes(graphicsMode)) graphicsMode = 'Auto'
+let activeGraphics = graphics.effective(graphicsMode)
+function applyGraphics() {
+  activeGraphics = graphics.effective(graphicsMode)
+  scene?.graphics(activeGraphics)
 }
 const stats = read('stats', { played: 0, wins: 0, runs: 0, fours: 0, sixes: 0, wickets: 0, best: 0 })
 let side = read('worldSides', [0, 4]),
@@ -386,13 +403,13 @@ function help(back = close) {
   if ($('replayTutBat')) $('replayTutBat').onclick = () => {
     close()
     paused = false
-    ambience(0.042)
+    updateCrowd()
     startWalkthrough('bat', true)
   }
   if ($('replayTutBowl')) $('replayTutBowl').onclick = () => {
     close()
     paused = false
-    ambience(0.042)
+    updateCrowd()
     startWalkthrough('bowl', true)
   }
 }
@@ -608,12 +625,12 @@ function begin() {
   unlock()
   if (!scene) {
     try {
-      scene = makeScene(game)
+      scene = makeScene(game, activeGraphics)
     } catch (e) {
       console.error(e)
       modal(
         '3D unavailable',
-        '<p>Powerplay needs WebGL 2. Enable hardware acceleration in Chrome or Edge and reopen the game.</p>',
+        '<p>Powerplay requires WebGL 2. Integrated graphics are supported. Try hardware acceleration in Chrome or Edge, then reopen the game. If WebGL 2 is blocked, Eco cannot start the 3D scene.</p>',
       )
       return
     }
@@ -782,10 +799,10 @@ function resumeSaved() {
   unlock()
   if (!scene) {
     try {
-      scene = makeScene(game)
+      scene = makeScene(game, activeGraphics)
     } catch (e) {
       console.error(e)
-      modal('3D unavailable', '<p>Powerplay needs WebGL 2. Enable hardware acceleration in Chrome or Edge and reopen the game.</p>')
+      modal('3D unavailable', '<p>Powerplay requires WebGL 2. Integrated graphics are supported. Try hardware acceleration in Chrome or Edge, then reopen the game. If WebGL 2 is blocked, Eco cannot start the 3D scene.</p>')
       return
     }
   }
@@ -870,7 +887,7 @@ const wtGuides = {
     },
     {
       title: 'Timing & Creative Shots',
-      body: 'Watch the meter and press S in the green zone. Use Shift+S to loft, W to defend, or E / T / Y / U for Scoop, Helicopter, Reverse Sweep, and Uppercut.',
+      body: 'Q sets the foot before the run-up. Aim with arrows, choose 1–8, then press Space in green. S plays a drive. Use Shift+S to loft, W to defend, or E / T / Y / U for Scoop, Helicopter, Reverse Sweep, and Uppercut.',
     },
     {
       title: 'Live Trial Balls',
@@ -888,7 +905,7 @@ const wtGuides = {
     },
     {
       title: 'Release Meter & Catch QTE',
-      body: 'Press Enter to run up, then hit S or Space in the green release band (late risks a No Ball and Free Hit). When a catch pops up, click or press S in the green ring.',
+      body: 'Enter starts the run-up. Tap J at each white mark for rhythm, then S in green to release (late risks a No Ball and Free Hit). When a catch pops up, click or press S in the green ring.',
     },
     {
       title: 'Live Trial Balls',
@@ -999,6 +1016,9 @@ function ready() {
     creaseX: same ? g.creaseX || 0 : 0,
     loftPreview: false,
     blockPreview: false,
+    selection: 'ground',
+    taps: [],
+    hold: 0,
     wear: s.wear || 0,
     milestone: 0,
     jumboText: (venues[venueIdx] || venues[0]).name.toUpperCase() + '|' + team(s.side).code + ' ' + s.score + '/' + s.wickets + '|' + overText(s.balls) + ' OV · ' + (pitchTypes[pitchId]?.label || 'Normal').toUpperCase(),
@@ -1038,13 +1058,14 @@ function ready() {
   if ($('hawkeye-slot')) $('hawkeye-slot').innerHTML = ''
   scene.roster(team(s.side),opp,s)
   $('board').style.setProperty('--team',team(s.side).colour)
-  $('monitor').innerHTML='<div>'+opp.players[s.bowler]+' <span> · '+(pace?'PACE':'SPIN')+' · '+Math.round((s.bowling?.[s.bowler]?.stamina??1)*100)+'%</span></div>'
+  g.bowlerLabel = opp.players[s.bowler] + (pace ? ' · PACE' : ' · SPIN') +
+    ' · ' + Math.round((s.bowling?.[s.bowler]?.stamina ?? 1) * 100) + '%'
   $('event').innerHTML = ''
   show('meter', false)
   board()
   controls()
   radar()
-  ambience(0.042)
+  updateCrowd()
   $('commentary').parentElement.className = 'ticker'
   const badge = $('ticker').querySelector('span')
   if (badge) badge.textContent = s.freeHit ? 'FREE HIT' : practice ? 'PRACTICE' : tour ? (tour.stage === 'final' ? 'FINAL' : 'SEMI-FINAL') : 'LIVE'
@@ -1087,6 +1108,10 @@ function ready() {
     renderWalkthrough()
   }
 }
+function updateCrowd() {
+  const bed = s ? crowdBed(s.score, s.balls, limit, target, s.wickets) : 0.042
+  setCrowdBed(bed)
+}
 function board() {
   scoreboard(s, team(s.side), team(1 - s.side), limit, target, practice, test)
 }
@@ -1096,12 +1121,13 @@ function radar() {
   const cy = 78
   const r = g.blockPreview ? 22 : g.loftPreview ? 62 : 55
   const spread = g.blockPreview ? 0.28 : 0.26
-  const x = cx + mirror * r * Math.sin(g.angle)
-  const y = cy - r * Math.cos(g.angle)
-  const x1 = cx + mirror * r * Math.sin(g.angle - spread)
-  const y1 = cy - r * Math.cos(g.angle - spread)
-  const x2 = cx + mirror * r * Math.sin(g.angle + spread)
-  const y2 = cy - r * Math.cos(g.angle + spread)
+  const aim = strokeFit(g.shot ? g.shot.style : g.selection, null, g.angle, g.hand).angle
+  const x = cx + mirror * r * Math.sin(aim)
+  const y = cy - r * Math.cos(aim)
+  const x1 = cx + mirror * r * Math.sin(aim - spread)
+  const y1 = cy - r * Math.cos(aim - spread)
+  const x2 = cx + mirror * r * Math.sin(aim + spread)
+  const y2 = cy - r * Math.cos(aim + spread)
   const arcCol = g.blockPreview ? '#4be1ff' : g.loftPreview ? '#ffc83d' : '#bcff43'
   const bSideX = 70 + mirror * g.arm * (g.around ? -1 : 1) * 9
   const creaseLabel =
@@ -1111,8 +1137,11 @@ function radar() {
   const illegalOut = outIdx.size > rule.maxOutside
   const ringR = Math.round(innerRing * (68 / 66))
   $('radar').innerHTML =
-    '<svg viewBox="0 0 140 140"><circle cx="70" cy="70" r="68" fill="#081932bf" stroke="#ffffffa6"/><circle cx="70" cy="70" r="' + ringR + '" fill="none" stroke="#ffffff68" stroke-dasharray="3 4"/><rect x="67" y="59" width="6" height="22" fill="#dccda7"/>' +
-    (g.batting
+    '<svg viewBox="0 0 140 162"><circle cx="70" cy="70" r="68" fill="#081932bf" stroke="#ffffffa6"/><circle cx="70" cy="70" r="' + ringR + '" fill="none" stroke="#ffffff68" stroke-dasharray="3 4"/><rect x="67" y="59" width="6" height="22" fill="#dccda7"/>' +
+    (g.phase === 'hit' && (!g.res.miss || g.res.byes)
+      ? '<path id="shot-path" fill="none" stroke="#bfff40" stroke-width="1.6"/>' +
+        '<rect x="12" y="141" width="116" height="18" rx="9" fill="#081932e8" stroke="#ffffff40" stroke-width="0.9"/><text id="return-label" x="70" y="153.5" font-size="9" font-weight="900" text-anchor="middle" fill="#fff" stroke="none"/>'
+      : g.batting
       ? '<path d="M' +
         cx.toFixed(1) +
         ' ' +
@@ -1157,17 +1186,17 @@ function radar() {
         '" cy="' +
         cy +
         '" r="2.8" fill="#fff"/>' +
-        '<text x="70" y="129" text-anchor="middle" fill="' +
+        '<rect x="16" y="141" width="108" height="18" rx="9" fill="#081932e8" stroke="' + arcCol + '66" stroke-width="0.9"/><text x="70" y="153.5" text-anchor="middle" fill="' +
         arcCol +
-        '" font-size="9.5" font-weight="800" stroke="none">' +
+        '" font-size="9" font-weight="800" stroke="none">' +
         creaseLabel +
         (g.loftPreview ? ' · LOFT' : g.blockPreview ? ' · DEF' : '') +
         '</text>'
       : '<circle cx="' +
         bSideX.toFixed(1) +
-        '" cy="56" r="3.4" fill="#ffc83d"/><text x="70" y="129" text-anchor="middle" fill="' +
+        '" cy="56" r="3.4" fill="#ffc83d"/><rect x="8" y="141" width="124" height="18" rx="9" fill="#081932e8" stroke="' + (illegalOut ? '#ff6b7a88' : '#ffc83d66') + '" stroke-width="0.9"/><text x="70" y="153.5" text-anchor="middle" fill="' +
         (illegalOut ? '#ff6b7a' : '#ffc83d') +
-        '" font-size="8.6" font-weight="800" stroke="none">' +
+        '" font-size="8.4" font-weight="800" stroke="none">' +
         (g.around ? 'AROUND' : 'OVER') +
         ' · ' +
         outIdx.size +
@@ -1181,7 +1210,32 @@ function radar() {
         return '<circle cx="' + (70 + mirror * a) + '" cy="' + (70 + b) + '" r="' + (isOut ? '3.7' : '3.2') + '" fill="' + fill + '"/>'
       })
       .join('') +
+    (g.phase === 'hit' && (!g.res.miss || g.res.byes)
+      ? '<circle id="live-ball" r="4" fill="#bfff40" stroke="#101b29" stroke-width="1.4"/>' : '') +
     '</svg>'
+}
+function trackRadar() {
+  const ball = $('live-ball')
+  if (!ball) return
+  const r = g.res
+  const [x, , z] = r.position(g.post)
+  const mirror = camFacing()
+  const px = (70 + mirror * x).toFixed(1), py = (70 + z).toFixed(1)
+  const gathered = g.post >= r.pickup && r.throwing
+  const thrown = gathered && g.post >= r.pickup + gatherSeconds(r.byes)
+  const home = r.overthrowStart ?? r.duration
+  const label = g.post >= home ? '' : thrown ? 'RETURN' : gathered ? 'PICKUP' : ''
+  const tag = $('return-label')
+  if (tag.textContent !== label) tag.textContent = label
+  let path = 'M70 79'
+  if (gathered) {
+    const [a, , b] = r.position(r.pickup)
+    path += 'L' + (70 + mirror * a).toFixed(1) + ' ' + (70 + b).toFixed(1)
+  }
+  $('shot-path').setAttribute('d', path + 'L' + px + ' ' + py)
+  ball.setAttribute('cx', px)
+  ball.setAttribute('cy', py)
+  ball.setAttribute('fill', thrown ? '#ffc754' : '#bfff40')
 }
 const button = (action, label, key = '', cls = 'pick') =>
   '<button data-action="' +
@@ -1192,8 +1246,25 @@ const button = (action, label, key = '', cls = 'pick') =>
   (key ? '<kbd>' + key + '</kbd>' : '') +
   label +
   '</button>'
+function bowlingTarget() {
+  const line = g.line * g.hand
+  return lengthName(g.length) + ' · ' + (line > 0.14 ? 'Outside off' : line < -0.14 ? 'Leg side' : 'Stumps')
+}
+const shots = ['ground', 'loft', 'block', 'advance', 'scoop', 'helicopter', 'reverse', 'uppercut']
+const shotTitles = ['Drive', 'Loft', 'Defend', 'Advance', 'Scoop', 'Helicopter', 'Reverse', 'Uppercut']
+function shotType(k) {
+  return k === 'block' ? 2 : ['ground','advance','reverse'].includes(k) ? 0 : 1
+}
+function chooseShot(k) {
+  g.selection = k
+  g.blockPreview = k === 'block'
+  g.loftPreview = shotType(k) === 1
+  controls()
+  radar()
+}
 function controls() {
   const { phase, batting, mode, replay } = g
+  const fLabel = g.foot === 'front' ? 'Front foot' : g.foot === 'back' ? 'Back foot' : 'Auto foot'
   let hint = '',
     line = ''
   if (replay) {
@@ -1201,14 +1272,14 @@ function controls() {
     hint = 'REPLAY &nbsp; • &nbsp; Slow motion'
   } else if (phase === 'ready') {
     if (batting) {
-      const fLabel = g.foot === 'front' ? 'Front foot' : g.foot === 'back' ? 'Back foot' : 'Auto foot'
       hint = mpMode === 'online'
         ? (s.freeHit ? 'FREE HIT &nbsp;·&nbsp; ' : '') + 'Waiting for opponent bowler &nbsp;·&nbsp; Arrows aim &nbsp;·&nbsp; Z/X crease'
-        : (s.freeHit ? 'FREE HIT &nbsp;·&nbsp; ' : '') + 'Arrows aim &nbsp;·&nbsp; Z/X shuffle crease &nbsp;·&nbsp; Hold Shift for Loft arc'
+        : (s.freeHit ? 'FREE HIT &nbsp;·&nbsp; ' : '') + 'Arrows aim &nbsp;·&nbsp; Z/X shuffle crease &nbsp;·&nbsp; 1–8 choose shot &nbsp;·&nbsp; Space times it'
       line =
         button('shuffleL', '←', 'Z') +
         button('shuffleR', '→', 'X') +
         button('foot', fLabel, 'Q') +
+        button('selectShot', shotTitles[shots.indexOf(g.selection)], '1–8') +
         (mpMode === 'online' ? '' : button('play', 'Face ball', 'Enter', 'primary'))
     } else {
       const rule = fieldingRule(s.balls, limit, test, practice)
@@ -1221,7 +1292,7 @@ function controls() {
         '/' +
         rule.maxOutside +
         ' outside</span> &nbsp;·&nbsp; ' +
-        lengthName(g.length) +
+        '<span id="bowling-target">' + bowlingTarget() + '</span>' +
         ' &nbsp;·&nbsp; ' +
         (g.around ? 'Around' : 'Over') +
         ' the wicket &nbsp;·&nbsp; 1–8 delivery'
@@ -1237,7 +1308,9 @@ function controls() {
     }
   } else if ((phase === 'run' || phase === 'flight') && batting && !g.shot) {
     line =
-      button('ground', 'Play', 'S') +
+      (phase === 'run' ? button('foot', fLabel, 'Q') : '') +
+      (g.selection === 'ground' ? button('ground', 'Play', 'S') :
+        button('timed', shotTitles[shots.indexOf(g.selection)], 'Space', 'primary')) +
       button('loft', 'Loft', 'Shift+S') +
       button('advance', 'Advance', 'D') +
       button('block', 'Block', 'W') +
@@ -1248,7 +1321,7 @@ function controls() {
     } else if (phase === 'hit' && batting && (!g.res.miss || g.res.byes)) {
       line = button('go', 'Run', 'D', 'primary') + button('cancel', 'Cancel', 'A')
   } else if (phase === 'run' && !batting) {
-    line = button('release', 'Release', 'S', 'primary')
+    line = button('beat', 'Stride', 'J') + button('release', 'Release', 'S', 'primary')
   } else if (phase === 'result') {
     const ended = done(s, limit, target)
     const secs = ended || (wt && wt.trialsLeft <= 0) ? 0 : Math.max(1, Math.ceil(5 - (g.clock || 0)))
@@ -1271,6 +1344,10 @@ function controls() {
 }
 function changePhase(phase) {
   g.phase = phase
+  if (phase === 'hit' || phase === 'run') {
+    radar()
+    if (phase === 'hit') trackRadar()
+  }
   g.clock = 0
   controls()
   if (wt) renderWalkthrough()
@@ -1296,27 +1373,49 @@ function play() {
     renderWalkthrough()
   }
   if (g.batting) {
-    const mode = Math.floor(Math.random() * 3)
-    g.delivery = bowl({
-      line: (Math.random() - 0.5) * 0.61,
-      length: 2 + Math.random() * 6,
-      mode,
-      side: Math.random() > 0.5 ? 1 : -1,
-    })
+    const left = Math.max(1, limit - s.balls)
+    g.delivery = bowl(computerDelivery(g.pace, g.hand, left, target ? (target - s.score) * 6 / left : 7))
   } else {
     g.error = undefined
+    g.taps = []
     show('meter', true)
   }
   changePhase('run')
 }
+// Sample the live clock between frames, excluding long stalls and tab switches.
+function inputClock() {
+  const age = performance.now() - last
+  return g.clock + (age > 0 && age < 85 ? age / 1000 : 0)
+}
+function timingNote(offset, seconds) {
+  const ms = Math.round(Math.abs(offset) * seconds * 1000)
+  return ms < 5 ? 'on time' : ms + ' ms ' + (offset < 0 ? 'early' : 'late')
+}
+function contactSummary(r) {
+  if (!g.batting) {
+    const release = Number.isFinite(g.error) ? ' · Release ' + timingNote(g.releaseOffset ?? g.error / 2.25, 1) : ''
+    return 'Bat ' + r.feedback.toLowerCase() + release +
+      (g.taps.length ? ' · Rhythm ' + Math.round(g.rhythm * 100) + '%' : '')
+  }
+  if (!g.savedShot) return r.feedback
+  const timing = timingNote(g.savedShot.t - idealContact, flightSeconds())
+  return ['Early', 'Late'].includes(r.feedback) ? timing : r.feedback + ' · ' + timing
+}
+function flightSeconds() {
+  return g.delivery.flight * (g.batting ? [2.22, 1.72, 1.27][level] : 1.4)
+}
 function release() {
   if (g.error !== undefined) return
-  g.error = clamp((g.clock - 1.27) * 2.25, -1, 1)
+  g.releaseOffset = inputClock() - releaseAt
+  const { error: aimError, rhythm } = releaseModel(g.taps, g.releaseOffset)
+  g.error = aimError
+  g.rhythm = rhythm
+  show('meter', false)
   const id = g.mode + '-' + Math.round(g.line * 4) + '-' + Math.round(g.length)
   g.repeat = g.prev === id ? g.repeat + 1 : 0
   g.prev = id
   const error = g.error * [0.62, 0.87, 1][level]
-  const isNoBall = g.error > 0.88 && !practice
+  const isNoBall = g.releaseOffset * 2.25 > 0.88 && !practice
   const sideDir = g.line > 0 ? -1 : 1
   g.delivery = bowl({
     line: g.line,
@@ -1346,7 +1445,8 @@ function release() {
       error,
       level,
       g.repeat,
-      target ? ((target - s.score) * 6) / (limit - s.balls) : 7,
+      target ? ((target - s.score) * 6) / Math.max(1, limit - s.balls) : 7,
+      { wickets: s.wickets, ballsLeft: limit - s.balls },
     )
   }
   const perfect = Math.abs(g.error) < 0.18
@@ -1359,7 +1459,8 @@ function release() {
 function swing(type, advance = false, style = '') {
   if (g.shot || !g.batting || g.replay) return
   if (g.phase === 'flight' || (g.phase === 'run' && g.clock > 1.38)) {
-    g.shot = { angle: g.angle, t: g.progress, type, advance, style, foot: g.foot || 'auto', creaseX: g.creaseX || 0 }
+    const t = g.phase === 'flight' ? Math.min(1.092, inputClock() / flightSeconds()) : 0
+    g.shot = { angle: g.angle, t, type, advance, style, foot: g.foot || 'auto', creaseX: g.creaseX || 0 }
     if (mpMode === 'online') net.send({ type: 'shot', shot: g.shot })
     controls()
   }
@@ -1371,6 +1472,7 @@ function replay() {
   g.shot = null
   g.bounced = false
   g.sounded = false
+  g.dived = false
   $('event').innerHTML = ''
   if ($('hawkeye-slot') && g.res?.hawkEye && (g.res.miss || g.res.out === 'Lbw' || g.res.out === 'Bowled')) {
     $('hawkeye-slot').innerHTML = hawkEyeBadge(g.res)
@@ -1382,6 +1484,10 @@ function replay() {
 function popup(text, kind = '') {
   const el = $('popup')
   if (!el) return
+  if (text) {
+    el.className = ''
+    void el.offsetWidth
+  }
   el.textContent = text
   el.className = text ? 'show ' + kind : ''
 }
@@ -1434,7 +1540,7 @@ function openFieldEditor(reopen = null) {
     close()
     paused = false
     if (reopen) reopen()
-    else if (g) ambience(0.042)
+    else if (g) updateCrowd()
   }
   const presetButtons = Object.keys(fieldPresets)
     .filter((n) => n !== 'Custom')
@@ -1626,12 +1732,12 @@ function result() {
     line +
     '</small><small class="meta">' +
     (r.stroke ? r.stroke + ' &nbsp; · &nbsp; ' : '') +
-    r.feedback +
+    contactSummary(r) +
     (r.exitSpeed && !r.miss ? ' &nbsp; · &nbsp; ' + r.exitSpeed + ' km/h' : '') +
     (r.distance && r.runs >= 4 ? ' &nbsp; · &nbsp; ' + r.distance + ' m' : '') +
     ' &nbsp; · &nbsp; ' +
     g.delivery.label +
-    (g.delivery.lengthLabel ? ' (' + g.delivery.lengthLabel + ')' : '') +
+    (g.delivery.lengthLabel && g.delivery.label !== g.delivery.lengthLabel ? ' (' + g.delivery.lengthLabel + ')' : '') +
     ' &nbsp; · &nbsp; ' +
     g.delivery.speed +
     ' km/h</small></div>'
@@ -2081,11 +2187,13 @@ function pause() {
     close()
     paused = false
     if (wt) renderWalkthrough()
-    ambience(0.042)
+    updateCrowd()
   }
   modal(
     'Paused',
-    card() +
+    '<label class="graphics-choice">Graphics<select id="graphics">' +
+    graphicsModes.map((mode) => '<option' + (graphicsMode === mode ? ' selected' : '') + '>' + mode + '</option>').join('') +
+    '</select><span id="graphics-status">' + activeGraphics + ' active</span></label>' + card() +
       '<button id="resume" class="primary">Resume</button><button id="guide" class="secondary">How to play</button><button id="camera" class="secondary">Camera settings (' +
       getCamPreset(g.batting, g.camera).name +
       ')</button><button id="audio" class="secondary">Sound · ' +
@@ -2095,6 +2203,13 @@ function pause() {
       '</button><button id="fieldset" class="secondary">Field settings</button><button id="saveExit" class="secondary">Save &amp; exit</button><button id="quit" class="secondary">Quit match</button>',
     resume,
   )
+  $('graphics').onchange = (event) => {
+    graphicsMode = event.target.value
+    save('graphics', graphicsMode)
+    applyGraphics()
+    $('graphics-status').textContent = activeGraphics + ' active'
+    scene.draw(g)
+  }
   $('resume').onclick = resume
   $('fieldset').onclick = () => openFieldEditor(pause)
   $('guide').onclick = () => help(pause)
@@ -2147,7 +2262,7 @@ function openCameraSettings(reopen = null) {
     close()
     paused = false
     if (reopen) reopen()
-    else if (g) ambience(0.042)
+    else if (g) updateCrowd()
   }
   const render = () => {
     const batGrid = batCameras
@@ -2268,6 +2383,15 @@ function dropCatch(r) {
   if (!r || r.dropped || r.out !== 'Caught') return
   r.out = ''
   r.dropped = true
+  const flight = r.position
+  const [x, y, z] = flight(r.pickup)
+  r.position = (t) => {
+    if (t <= r.pickup) return flight(t)
+    const dt = Math.min(1.15, t - r.pickup)
+    const bounce = Math.max(0, dt - Math.sqrt(y / 4.905))
+    const h = bounce ? 1.8 * bounce - 4.905 * bounce * bounce : y - 4.905 * dt * dt
+    return [x + Math.sin(r.angle) * dt * 2, Math.max(0.08, h), z - Math.cos(r.angle) * dt * 2]
+  }
   r.runs = (r.distance || 0) > 34 ? 2 : 1
   r.duration = Math.max(r.duration, r.pickup + 1.15)
   g.catchQte = 'dropped'
@@ -2279,17 +2403,10 @@ function dropCatch(r) {
 function attemptCatch() {
   if (!g || g.batting || g.phase !== 'hit' || g.replay) return false
   const r = g.res
-  if (!r || r.out !== 'Caught' || g.catchQte === 'caught' || g.catchQte === 'dropped') return false
-  const start = Math.max(0.05, r.pickup - 1.15)
-  const prog = clamp((g.post - start) / Math.max(0.25, r.pickup - start), 0, 1.2)
-  if (prog >= 0.56 && prog <= 1.05) {
-    g.catchQte = 'caught'
-    hideCatchQte()
-    fx('caught')
-    popup('PERFECT CATCH!', 'good')
-    return true
-  }
-  dropCatch(r)
+  if (!r || r.out !== 'Caught' || g.catchQte !== 'open' || paused) return false
+  // Commit once. The verdict waits for the ball to reach the hands.
+  g.catchQte = catchWindow(r.pickup, g.catchElapsed).sweet ? 'armed' : 'missed'
+  hideCatchQte()
   return true
 }
 $('catch-qte').addEventListener('pointerdown', (e) => {
@@ -2317,11 +2434,16 @@ function action(k) {
     return
   }
   if (k === 'left' || k === 'right' || k === 'aim') aim(k === 'left' ? -0.29 : k === 'right' ? 0.29 : 0)
+  if (k === 'foot' && g.batting && !g.shot && (g.phase === 'ready' || g.phase === 'run')) {
+    g.foot = g.foot === 'auto' ? 'front' : g.foot === 'front' ? 'back' : 'auto'
+    popup(g.foot.toUpperCase() + ' FOOT', 'small')
+    controls()
+    return
+  }
   if (g.phase === 'ready') {
-    if (k === 'foot' && g.batting) {
-      g.foot = g.foot === 'auto' ? 'front' : g.foot === 'front' ? 'back' : 'auto'
-      popup((g.foot === 'auto' ? 'AUTO' : g.foot.toUpperCase()) + ' FOOT', 'small')
-      controls()
+    if (k === 'selectShot' && g.batting) {
+      chooseShot(shots[(shots.indexOf(g.selection) + 1) % shots.length])
+      return
     }
     if (k === 'shuffleL' && g.batting) {
       g.creaseX = clamp((g.creaseX || 0) - 0.16, -0.55, 0.55)
@@ -2352,7 +2474,14 @@ function action(k) {
     if (k === 'replay') replay()
     if (k === 'next' || k === 'play') next()
   } else if (g.phase === 'run' || g.phase === 'flight') {
-    if (k === 'release' && !g.batting && g.phase === 'run') release()
+    if (g.batting && k === 'timed') k = g.selection
+    if (!g.batting && g.phase === 'run' && g.error === undefined) {
+      if (k === 'beat' || (k === 'timed' && g.clock < 1.04)) {
+        strideTap(g.taps, inputClock())
+        return
+      }
+      if (k === 'release' || k === 'timed') release()
+    }
     if (k === 'advance') swing(0, true)
     if (['ground', 'loft', 'block'].includes(k)) swing(['ground', 'loft', 'block'].indexOf(k))
     if (['scoop', 'helicopter', 'reverse', 'uppercut'].includes(k)) swing(k === 'reverse' ? 0 : 1, false, k)
@@ -2413,6 +2542,10 @@ window.addEventListener('keydown', (e) => {
   }
   if (!g.batting && g.phase === 'ready' && ['KeyA', 'KeyD'].includes(k))
     action(k === 'KeyA' ? 'mode1' : 'mode2')
+  if (g.batting && !g.replay && !g.shot && ['ready','run','flight'].includes(g.phase) && /^Digit[1-8]$/.test(k)) {
+    chooseShot(shots[Number(k.slice(-1)) - 1])
+    return
+  }
   const keys = {
     KeyS:
       g.phase === 'ready' || g.phase === 'result'
@@ -2426,7 +2559,8 @@ window.addEventListener('keydown', (e) => {
     KeyA: 'cancel',
     KeyW: 'block',
     Enter: 'play',
-    Space: g.batting ? 'ground' : 'release',
+    Space: g.phase === 'hit' ? 'release' : 'timed',
+    KeyJ: 'beat',
     KeyL: 'loft',
     KeyB: 'block',
     KeyR: 'replay',
@@ -2470,7 +2604,10 @@ window.addEventListener('blur', () => {
   held.clear()
   if (g && overlay.hidden) pause()
 })
-function meter(value, msg) {
+function meter(value, msg, halfWidth = 0.18 / 2.25 / 2.54, perfect = 0) {
+  $('meter').classList.remove('rhythm')
+  $('meter').style.setProperty('--perfect', (100 * perfect).toFixed(2) + '%')
+  $('meter').style.setProperty('--window', (100 * halfWidth).toFixed(2) + '%')
   show('meter', true)
   $('meter').style.setProperty('--pos', clamp(value) * 100 + '%')
   $('meter').lastElementChild.textContent = msg
@@ -2482,24 +2619,27 @@ function tick(delta) {
   const h = (k) => Number(held.has(k))
   if (g.batting && !g.shot && !g.replay) {
     const canShuffle = g.phase === 'ready' || g.phase === 'run' || (g.phase === 'flight' && g.progress < 0.65)
-    if (canShuffle) {
-      const sh = h('KeyX') - h('KeyZ')
-      if (sh) {
-        g.creaseX = clamp((g.creaseX || 0) + sh * dt * 1.45, -0.55, 0.55)
-        radar()
-      }
-      const nextLoft = !!(held.has('ShiftLeft') || held.has('ShiftRight'))
-      const nextBlock = !!held.has('KeyW')
-      if (nextLoft !== g.loftPreview || nextBlock !== g.blockPreview) {
-        g.loftPreview = nextLoft
-        g.blockPreview = nextBlock
-        radar()
-      }
+    const sh = h('KeyX') - h('KeyZ')
+    if (sh && canShuffle) {
+      g.creaseX = clamp((g.creaseX || 0) + sh * dt * 1.45, -0.55, 0.55)
+      radar()
+    }
+    const nextLoft = shotType(g.selection) === 1 || held.has('ShiftLeft') || held.has('ShiftRight')
+    const nextBlock = g.selection === 'block' || held.has('KeyW')
+    if (nextLoft !== g.loftPreview || nextBlock !== g.blockPreview) {
+      g.loftPreview = nextLoft
+      g.blockPreview = nextBlock
+      radar()
     }
   }
   if (!g.batting && g.phase === 'ready') {
     aim((h('ArrowRight') - h('ArrowLeft')) * dt * 0.68)
     g.length = clamp(g.length + (h('ArrowUp') - h('ArrowDown')) * dt * 3.3, 1.2, 8.3)
+    // Match the constrained landing mark used by the delivery model.
+    if (g.pace && g.mode === 4) g.length = Math.max(7.65, g.length)
+    if (g.pace && g.mode === 5) g.length = Math.min(2.2, g.length)
+    const targetLabel = $('bowling-target')
+    if (targetLabel && targetLabel.textContent !== bowlingTarget()) targetLabel.textContent = bowlingTarget()
   }
   if (g.phase === 'result') {
     if (g.res?.extended && g.post < (g.res.endTime || g.res.duration)) {
@@ -2524,17 +2664,41 @@ function tick(delta) {
     }
   }
   if (g.phase === 'run') {
-    if (!g.batting && !g.replay && g.error === undefined) meter(g.clock / 2.54, 'Release')
+    if (!g.batting && !g.replay && g.error === undefined) {
+      const { scale } = releaseModel(g.taps, 0)
+      const rhythm = strides.map((t, i) => g.taps[i] != null ? (g.taps[i] > 0.56 ? '●' : '◐') : g.clock > t + 0.15 ? '×' : '○')
+      const next = strides.findIndex((t, i) => g.clock <= t + 0.15 && g.taps[i] == null)
+      const cue = next < 0 ? 'Release · S' : 'Stride · J'
+      meter(g.clock / (2 * releaseAt), rhythm.join('  ') + '   ' + cue, 0.18 / 2.25 / 2.54 / scale)
+      $('meter').classList.add('rhythm')
+    }
     if (g.clock >= 1.6) {
       if (!g.batting && !g.replay) release()
       show('meter', false)
+      const overshoot = g.clock - 1.6
       changePhase('flight')
+      g.clock = overshoot
+      g.progress = overshoot / flightSeconds()
     }
   } else if (g.phase === 'flight') {
     const d = g.delivery,
-      duration = d.flight * (g.batting ? [2.22, 1.72, 1.27][level] : 1.4)
+      duration = flightSeconds()
     g.progress = g.clock / duration
-    if (g.batting && !g.replay) meter(g.progress * 0.54645, 'Shot timing')
+    if (g.batting && !g.replay) {
+      const preview = g.shot || {
+        foot: g.foot, creaseX: g.creaseX, angle: g.angle, t: idealContact,
+        type: shotType(g.selection), advance: g.selection === 'advance', style: g.selection,
+      }
+      if (!g.shot && g.selection === 'ground') {
+        preview.type = g.blockPreview ? 2 : g.loftPreview ? 1 : 0
+        preview.style = ''
+      } else if (!g.shot && shots.indexOf(g.selection) < 4) preview.style = ''
+      const { goodWindow, perfectWindow } = contactModel(d, preview, level)
+      const label = !goodWindow ? 'Out of reach' : g.selection !== 'ground' ? shotTitles[shots.indexOf(g.selection)] : preview.type === 1 ? 'Loft' : preview.type === 2 ? 'Defence' : 'Drive'
+      const step = g.foot === 'auto' ? '' : g.foot === 'front' ? 'Front · ' : 'Back · '
+      meter((g.shot?.t ?? g.progress) / (2 * idealContact), g.shot ? 'Committed' : step + label + ' · ' + d.lengthLabel,
+        goodWindow / (2 * idealContact), perfectWindow / (2 * idealContact))
+    }
     if (!g.bounced && d.pos(g.progress)[2] >= d.bounce) {
       fx('bounce')
       g.bounced = true
@@ -2554,25 +2718,32 @@ function tick(delta) {
         if (g.batting) {
           const rs = g.res
           if (rs.wide) popup('WIDE', 'bad')
-          else if (rs.byes) popup(rs.runs >= 4 ? 'FOUR BYES!' : 'PAST KEEPER — RUN!', 'ok')
-          else if (rs.miss) popup(rs.out ? 'BOWLED!' : 'BEATEN', 'bad')
-          else popup(rs.feedback.toUpperCase(), rs.feedback === 'Perfect' ? 'good' : rs.feedback === 'Good' ? 'ok' : 'bad')
+          else if (rs.byes) popup('PAST KEEPER — RUN!', 'ok')
+          else if (rs.miss) popup(rs.out ? rs.out.toUpperCase() + '!' : g.shot ? rs.feedback.toUpperCase() : 'LEFT ALONE', 'bad')
+          else {
+            const label = rs.grade === rs.feedback ? rs.grade : rs.grade + ' · ' + rs.feedback
+            popup(label.toUpperCase(), rs.grade === 'Perfect' ? 'good' : rs.grade === 'Good' ? 'ok' : 'bad')
+          }
         }
       }
       g.shot = g.savedShot
       show('meter', false)
       changePhase('hit')
-      if (g.res.noBall) fx('noball')
-      else if (g.res.miss && g.res.out === 'Lbw') fx('pad')
-      else if (g.res.edged) fx('edge')
-      else if (!g.res.miss) fx('bat', (g.res.quality || 0.7) * 1.15)
+      g.hold = g.replay ? 0 : impactHold(g.res)
+      g.impactDuration = g.hold
+      contactMix(g.res, !!g.shot)
     }
   } else if (g.phase === 'hit') {
     const r = g.res
     const old = g.post
-    const pace = g.batting ? 1 : r.duration > 3 ? 1.32 : 1.1
+    const interactive = !g.batting && !g.replay && r.out === 'Caught'
+    const pace = g.batting || r.dropped || interactive ? 1 : r.duration > 3 ? 1.32 : 1.1
+    const elapsed = interactive && r.pickup < 0.85
+      ? Math.min(g.clock / 0.85, 1) * r.pickup + Math.max(0, g.clock - 0.85)
+      : g.clock * pace
     const maxT = r.extended ? (r.endTime || r.duration) : r.duration
-    g.post = Math.min(maxT, g.clock * pace)
+    g.post = Math.min(maxT, elapsed)
+    trackRadar()
     if (r.diving && !g.dived && g.post >= r.pickup - 0.12) {
       fx('dive')
       g.dived = true
@@ -2580,26 +2751,26 @@ function tick(delta) {
     if (r.overthrow && !g.ovAlerted && g.post >= r.overthrowStart) {
       g.ovAlerted = true
       fx('wide')
-      popup(r.overthrowBoundary ? 'OVERTHROW · FOUR!' : 'OVERTHROW — RUN!', 'bad')
-      say(r.overthrowBoundary ? 'Overthrow! Racing to the boundary for four more!' : 'Wild throw! Overthrow allows extra runs!', { mood: 'boundary', force: true })
+      popup('OVERTHROW — RUN!', 'bad')
+      say('Wild throw! Overthrow allows extra runs!', { mood: 'boundary', force: true })
     }
-    // Interactive Catch QTE when bowling: must click / press S in the green or it's dropped!
-    if (!g.batting && !g.replay && r.out === 'Caught' && g.catchQte !== 'caught' && g.catchQte !== 'dropped') {
-      const start = Math.max(0.05, r.pickup - 1.15)
-      if (g.post >= start && g.post < r.pickup + 0.08) {
-        g.catchQte = 'open'
-        const prog = clamp((g.post - start) / Math.max(0.25, r.pickup - start), 0, 1)
-        const el = $('catch-qte')
-        if (el) {
-          el.hidden = false
-          el.style.setProperty('--cq-scale', (1.85 - prog * 0.88).toFixed(3))
-          el.classList.toggle('sweet', prog >= 0.56)
-        }
-      } else if (g.post >= r.pickup + 0.08) {
+    if (interactive && g.catchQte !== 'caught') {
+      g.catchElapsed = elapsed
+      const cue = catchWindow(r.pickup, elapsed)
+      if (elapsed >= r.pickup && g.catchQte === 'armed') {
+        g.catchQte = 'caught'
+        popup('CAUGHT!', 'good')
+      } else if (cue.expired || (elapsed >= r.pickup && g.catchQte === 'missed')) {
+        g.clock = elapsed
         dropCatch(r)
+      } else if (cue.open && !['missed', 'armed'].includes(g.catchQte)) {
+        if (g.catchQte !== 'open') popup('')
+        g.catchQte = 'open'
+        const el = $('catch-qte')
+        el.hidden = false
+        el.style.setProperty('--cq-scale', (1.85 - cue.progress * 0.88).toFixed(3))
+        el.classList.toggle('sweet', cue.sweet)
       }
-    } else if (g.catchQte === 'open') {
-      hideCatchQte()
     }
     if (g.runner && !g.replay && old < r.duration) {
       advance(g.runner, Math.min(g.post, r.duration), Math.min(g.post, r.duration) - old)
@@ -2609,13 +2780,14 @@ function tick(delta) {
       g.settled = true
       settle(g.runner, r, target ? target - s.score : Infinity)
     }
-    if (!g.sounded && g.post >= r.duration * 0.9) {
+    if (!g.sounded && g.post >= decisionTime(r) && (!interactive || g.catchQte === 'caught')) {
       if (r.wide) fx('wide')
       else if (r.out)
         fx(
           r.out === 'Caught'
             ? 'caught'
-            : r.out === 'Bowled' || r.out === 'Lbw'
+            : r.out === 'Lbw' ? 'out'
+            : r.out === 'Bowled'
               ? 'bowled'
               : r.out === 'Stumped'
                 ? 'stumped'
@@ -2625,7 +2797,7 @@ function tick(delta) {
       else if (r.runs >= 4) fx('four')
       g.sounded = true
     }
-    if (g.clock >= r.duration / pace + 0.42) {
+    if (elapsed >= r.duration + 0.42 * pace) {
       hideCatchQte()
       result()
     }
@@ -2636,7 +2808,7 @@ const confettiParts = []
 function fireConfetti(colors = ['#bfff3d', '#ffd166', '#ffffff'], count = 60) {
   if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return
   const cv = $('confetti')
-  if (!cv) return
+  if (!cv || activeGraphics === 'Eco') return
   if (cv.width !== innerWidth || cv.height !== innerHeight) {
     cv.width = innerWidth
     cv.height = innerHeight
@@ -2691,10 +2863,17 @@ function drawConfetti(dt) {
 
 function frame(now) {
   pollPads()
-  const delta = Math.min(0.085, (now - last) / 1000)
+  const frameMs = now - last
+  const delta = clamp(frameMs / 1000, 0, 0.085)
   last = now
   if (g && !paused && overlay.hidden) {
-    tick(delta)
+    if (graphicsMode === 'Auto' && !document.hidden) {
+      graphics.sample(frameMs)
+      if (activeGraphics !== graphics.effective(graphicsMode) && ['ready', 'result'].includes(g.phase)) applyGraphics()
+    }
+    const frozen = Math.min(g.hold || 0, delta)
+    g.hold = Math.max(0, (g.hold || 0) - frozen)
+    if (delta > frozen) tick(delta - frozen)
     scene.draw(g)
   }
   drawConfetti(delta)

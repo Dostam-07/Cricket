@@ -10,6 +10,7 @@ const ensure = (d) => fs.mkdirSync(d, { recursive: true })
 const bundled = esbuild.buildSync({
   entryPoints: ['src/main.js'],
   bundle: true,
+  loader: { '.glb': 'binary', '.png': 'dataurl' },
   minify: true,
   write: false,
   target: 'es2020',

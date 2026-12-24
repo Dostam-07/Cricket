@@ -1,7 +1,13 @@
 import * as T from 'three'
+import { profiles, renderRatio } from './graphics.js'
 import { runnerAt } from './running.js'
+import { television } from './television.js'
+import { DeliveryTape, shotFor } from './director.js'
+import { stridePhase, strokePhase } from './feel.js'
+import { strokeFit } from './cricket.js'
+import { addPavilion } from './rig.js'
 import { Player } from './actors.js'
-import { field, clamp, strikerZ, venues, pitchTypes } from './cricket.js'
+import { decisionTime, gatherSeconds, lengthZone, field, clamp, strikerZ, venues, pitchTypes } from './cricket.js'
 import { getCamPreset } from './cameras.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
@@ -54,7 +60,7 @@ function stadium(scene) {
       c.arc(1024, 1024, r, 0, 2 * pi)
       c.stroke()
     }
-    speckle(c, w, h, 460000, 0.12)
+    speckle(c, w, h, 460000, 0.065)
     // 30-yard Powerplay circle
     c.strokeStyle = '#ffffffd4'
     c.lineWidth = 2.4
@@ -100,7 +106,7 @@ function stadium(scene) {
       'uniform sampler2D grain;\n' +
       shader.fragmentShader.replace(
         '#include <map_fragment>',
-        '#include <map_fragment>\ndiffuseColor.rgb *= 0.62 + 0.56 * texture2D(grain,vMapUv*38.0).rgb;',
+        '#include <map_fragment>\ndiffuseColor.rgb *= 0.74 + 0.35 * texture2D(grain,vMapUv*52.0).rgb;',
       )
   }
 
@@ -162,6 +168,21 @@ function stadium(scene) {
     g.addColorStop(1, 'rgba(85,58,28,0)')
     c.fillStyle = g
     c.fillRect(0, 0, 256, 256)
+    // Deterministic scuffs and stud prints keep the simulation RNG independent.
+    for (let i=0;i<1700;i++) {
+      const a=i*2.39996, r=105*Math.sqrt(i/1700)
+      c.fillStyle=i%3 ? '#55361d66' : '#fff1bb6b'
+      c.fillRect(128+Math.cos(a)*r,128+Math.sin(a)*r,1+i%4,1+i%6)
+    }
+    for (let i=0;i<9;i++) {
+      c.save()
+      c.translate(72+i*47%108,42+i*79%164)
+      c.rotate(Math.sin(i*4)*0.72)
+      c.fillStyle='#51341a88'
+      for(let j=0;j<12;j++) c.fillRect((j%3)*5,Math.floor(j/3)*6,3,4)
+      c.fillRect(0,27,14,8)
+      c.restore()
+    }
   })
   const wearMat = new T.MeshBasicMaterial({ map: wearTex, transparent: true, opacity: 0.08, depthWrite: false })
   const wearDecals = []
@@ -170,6 +191,8 @@ function stadium(scene) {
     [0.45, 5.4, 1.1, 2.6],
     [0, -6.5, 1.3, 2.1],
     [0, 8.2, 1.25, 1.8],
+    [-0.68, -8.7, 0.82, 1.9], [0.69,-8.8,0.82,1.85],
+    [-0.63, 9.02, 0.7, 1.23], [0.69,9.02,0.72,1.3],
   ]) {
     const wd = mesh(new T.PlaneGeometry(sx, sz), wearMat, wx, 0.0115, wz)
     wd.rotation.x = -pi / 2
@@ -287,7 +310,11 @@ function stadium(scene) {
           '#b55555',
           '#299e63',
         ][Math.floor(Math.random() * 10)]
-        c.fillRect(x, y, 8, 8)
+        c.beginPath()
+        c.ellipse(x + 4, y + 4, 4.9, 5.7, (j % 3 - 1) * 0.24, 0, 2 * pi)
+        c.fill()
+        c.fillStyle = '#10182e55'
+        c.fillRect(x, y + 5, 9, 5)
         c.fillStyle = Math.random() > 0.5 ? '#c49270' : '#5e392c'
         c.fillRect(x + 2, y - 4, 4, 5)
         c.fillStyle = '#121a28'
@@ -295,14 +322,66 @@ function stadium(scene) {
       }
     }
   })
+  // A second texture on the same geometry gives cheering sections raised
+  // hands and banners. Only swap it at a confirmed boundary or wicket.
+  const cheering = texture(2048, 384, (c, w, h) => {
+    c.drawImage(crowd.image, 0, 0)
+    for (let row = 1; row < 32; row++) {
+      for (let j = 2; j < 172; j++) {
+        if (j % 29 < 2 || (row * 53 + j * 7) % 13 < 6) continue
+        const x = j * 11.9 + 6, y = row * 12 + 2
+        c.strokeStyle = (j + row) % 2 ? '#d6b099' : '#aa7e65'
+        c.lineWidth = 1.9
+        c.beginPath()
+        c.moveTo(x - 6, y - 9)
+        c.lineTo(x - 3, y + 1)
+        c.moveTo(x + 6, y - 9)
+        c.lineTo(x + 3, y + 1)
+        c.stroke()
+        if ((row + j) % 6 === 0) {
+          c.fillStyle = j % 2 ? '#ffcb52' : '#ffffff'
+          c.fillRect(x - 8, y - 12, 16, 5)
+        }
+      }
+    }
+  })
+  cheering.repeat.x = 6
   crowd.repeat.x = 6
+  const smallCrowd = texture(512, 96, (c, w, h) => c.drawImage(crowd.image, 0, 0, w, h))
+  smallCrowd.repeat.x = 6
+  // One instanced draw for the near rows on Eco. The distant seats stay
+  // on the low-resolution atlas to avoid hundreds of individual spectators.
+  const card = texture(64,64,(ctx)=>{
+    ctx.fillStyle='#fff'
+    ctx.beginPath()
+    ctx.arc(32,14,10,0,2*pi)
+    ctx.fill()
+    ctx.beginPath()
+    ctx.ellipse(32,45,20,23,0,0,2*pi)
+    ctx.fill()
+    ctx.fillStyle='#161927'
+    ctx.fillRect(22,4,21,5)
+  })
+  const frontRow = new T.InstancedMesh(new T.PlaneGeometry(0.88,1.06),
+    new T.MeshBasicMaterial({map:card,alphaTest:0.45,side:T.DoubleSide}), 1024)
+  const person = new T.Object3D()
+  for(let i=0;i<1024;i++) {
+    const a=2*pi*(i%512)/512, row=i>>9, radius=73.6+row*1.6
+    person.position.set(radius*Math.sin(a),2.06+row+0.10*Math.sin(i*9),radius*Math.cos(a))
+    person.rotation.y=a+pi
+    person.updateMatrix()
+    frontRow.setMatrixAt(i,person.matrix)
+    frontRow.setColorAt(i,new T.Color([0x7395bc,0xf1bc53,0x5585c4,0xe5ddd6,0x814644,0x34374a,0xafbbcf][i*37%7]))
+  }
+  scene.add(frontRow)
   const lowerBowl = ring(71, 87, 0, 10, flat(0xbac6d8, crowd))
-  ring(86, 86, 11.4, 2.6, flat(0x162438))
+  const fascia = ring(86, 86, 11.4, 2.6, flat(0x162438))
   ring(85, 90, 13.9, 0.65, flat(0xc6c9c2))
   const upperBowl = ring(85, 102, 14.5, 10, flat(0xbac3df, crowd))
   ring(101, 101, 24, 1, flat(0x1f3046))
-  ring(87, 102, 24, 1.1, flat(0x43546b))
-  ring(87, 87, 23.8, 0.68, flat(0xf0e7dc))
+  const roof = ring(87, 102, 24, 1.1, flat(0x43546b))
+  const edge = ring(87, 87, 23.8, 0.68, flat(0xf0e7dc))
+  addPavilion(scene, [fascia,roof,edge])
 
   // Steel roof trusses & soaring stadium floodlight towers
   const metal = [],
@@ -417,6 +496,14 @@ function stadium(scene) {
   }
 
   return {
+    cheer: (active) => {
+      lowerBowl.material.map = active ? cheering : crowd
+    },
+    detail: (eco) => {
+      frontRow.visible = eco
+      upperBowl.material.map = lowerBowl.material.map = eco ? smallCrowd : crowd
+      lightSprites.forEach((light) => (light.visible = !eco))
+    },
     setSky: (i) => {
       dome.material.map = skies[i]
       beamMat.opacity = i === 2 ? 0.075 : 0.0
@@ -434,7 +521,7 @@ function stadium(scene) {
       stripMat.color.lerp(new T.Color(0xffffff), 0.35)
     },
     setWear: (w) => {
-      const o = 0.05 + clamp(w) * 0.42
+      const o = 0.025 + Math.sqrt(clamp(w)) * 0.67
       wearDecals.forEach((d) => (d.material.opacity = o))
     },
     updateJumbo,
@@ -442,14 +529,15 @@ function stadium(scene) {
   }
 }
 
-export function makeScene(container) {
-  const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+export function makeScene(container, initial = 'Balanced') {
+  const renderer = new T.WebGLRenderer({ antialias: initial !== 'Eco' })
   container.prepend(renderer.domElement)
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFSoftShadowMap
   renderer.toneMapping = T.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.06
 
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   const scene = new T.Scene(),
     cam = new T.PerspectiveCamera(42, 1, 0.045, 340)
   scene.background = new T.Color(0xadc9ef)
@@ -489,15 +577,45 @@ export function makeScene(container) {
   }
   const setVenue = (venueId, pitchId) => env.setVenue(venueId, pitchId)
 
+  let profile, postFX, effectFailed = false
   const resize = () => {
     cam.aspect = innerWidth / innerHeight
     cam.updateProjectionMatrix()
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75))
+    renderer.setPixelRatio(renderRatio(profile, innerWidth, innerHeight, devicePixelRatio))
     renderer.setSize(innerWidth, innerHeight)
   }
+  function graphics(name) {
+    if (profile === profiles[name]) return
+    profile = profiles[name]
+    if (postFX && profile !== profiles.Cinematic) {
+      postFX.dispose()
+      postFX = null
+    }
+    renderer.shadowMap.enabled = key.castShadow = !!profile.shadows
+    if (key.shadow.map) {
+      key.shadow.map.dispose()
+      key.shadow.map = null
+    }
+    key.shadow.mapSize.setScalar(profile.shadows || 1)
+    env.detail(name === 'Eco')
+    resize()
+  }
+  graphics(initial)
   window.addEventListener('resize', resize)
-  resize()
 
+  // Contact shadows keep the feet grounded even without shadow maps.
+  const shade = texture(64, 64, (ctx) => {
+    const falloff = ctx.createRadialGradient(32, 32, 1, 32, 32, 32)
+    falloff.addColorStop(0, 'rgba(16,21,13,0.48)')
+    falloff.addColorStop(1, 'rgba(16,21,13,0)')
+    ctx.fillStyle = falloff
+    ctx.fillRect(0, 0, 64, 64)
+  })
+  const contactShadows = new T.InstancedMesh(new T.PlaneGeometry(1, 1.44).rotateX(-pi / 2),
+    new T.MeshBasicMaterial({ map: shade, transparent: true, depthWrite: false }), 14)
+  contactShadows.frustumCulled = false
+  const groundMatrix = new T.Matrix4()
+  scene.add(contactShadows)
   const actors = new T.Group()
   scene.add(actors)
   const bails = scene.children.filter((o) => o.name === 'bail1')
@@ -511,7 +629,9 @@ export function makeScene(container) {
     new T.TorusGeometry(0.082, 0.007, 8, 28),
     new T.MeshStandardMaterial({ color: 0xa75d56, roughness: 0.6 }),
   )
-  ball.add(seam)
+  const outline = new T.Mesh(ball.geometry, new T.MeshBasicMaterial({ color: 0x182437, side: T.BackSide }))
+  outline.scale.setScalar(1.15)
+  ball.add(seam, outline)
   scene.add(ball)
   const shadow = new T.Mesh(
     new T.CircleGeometry(0.105, 18),
@@ -529,7 +649,7 @@ export function makeScene(container) {
   scene.add(dust)
 
   const spark = new T.Mesh(
-    new T.RingGeometry(0.08, 0.34, 24),
+    new T.RingGeometry(0.26, 0.29, 24),
     new T.MeshBasicMaterial({ color: 0xd8ff66, transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false }),
   )
   scene.add(spark)
@@ -548,6 +668,14 @@ export function makeScene(container) {
   )
   hawkProj.visible = false
   scene.add(hawkProj)
+  const reviewDots = [0x36d9ff,0xffc445,0xff4256].map(color => {
+    const dot = new T.Mesh(new T.SphereGeometry(0.067,14,10),
+      new T.MeshBasicMaterial({ color, depthTest:false, transparent:true, toneMapped:false }))
+    dot.renderOrder = 8
+    dot.visible = false
+    scene.add(dot)
+    return dot
+  })
 
   // 3D stadium fireworks particle pool for SIX / 50 / 100 / WICKET / VICTORY!
   const fwCount = 96
@@ -603,6 +731,7 @@ export function makeScene(container) {
     if (any) fwGeo.attributes.position.needsUpdate = true
     fwPoints.visible = any
   }
+  let tape, deliveryRef
   let lastDrawTime = 0
 
   const monitor = document.getElementById('monitor')
@@ -720,6 +849,11 @@ export function makeScene(container) {
     ball.material.color.setHex(batting.whites ? 0xa6091c : 0xffffff)
     ball.material.emissive.setHex(batting.whites ? 0x350003 : 0x8e8e8e)
     seam.material.color.setHex(batting.whites ? 0xffd09a : 0x843f2b)
+    for (const player of [bat,non,...(def || [])]) {
+      if (!player) continue
+      player.disposed = true
+      player.rig?.kit.skeleton.dispose()
+    }
     for (const p of actors.children)
       p.traverse((o) => {
         if (o.material?.map) {
@@ -759,7 +893,7 @@ export function makeScene(container) {
       flight = phase === 'flight',
       hit = phase === 'hit' || phase === 'result',
       live = flight || hit,
-      following = hit && !res.miss
+      following = hit && (!res.miss || res.byes)
 
     // Update stadium wear & Jumbotron periodically
     env.setWear(g.wear || 0)
@@ -775,15 +909,20 @@ export function makeScene(container) {
     const creaseX = g.creaseX || 0
 
     // EA Cricket 07 3D Hitting Arc anchored at live batter creaseX
-    const showArc = batting && !replay && (phase === 'ready' || run || (flight && fp < 0.72 && !shot))
+    const showArc = batting && !replay && (phase === 'ready' || run || (flight && fp < 0.5 && !shot))
     hitArc.visible = creaseGuide.visible = showArc
     if (showArc) {
+      const fade = flight ? clamp(1 - fp * 2) : 1
+      wedgeMat.opacity = 0.16 * fade
+      rimMat.opacity = 0.74 * fade
+      assist.material.opacity = 0.9 * fade
+      loftArcMat.opacity = 0.92 * fade
       const arcColor = g.blockPreview ? 0x4be1ff : g.loftPreview ? 0xffc83d : 0xbfff40
       wedgeMat.color.setHex(arcColor)
       rimMat.color.setHex(arcColor)
       assist.material.color.setHex(arcColor)
       hitArc.position.set(creaseX, 0.032, strikerZ)
-      hitArc.rotation.y = -g.angle
+      hitArc.rotation.y = -strokeFit(g.selection, null, g.angle, g.hand).angle
       hitArc.scale.setScalar(g.blockPreview ? 0.36 : g.loftPreview ? 1.25 : 1.0)
       loftArc.visible = !!g.loftPreview && !g.blockPreview
       if (loftArc.visible) {
@@ -799,11 +938,13 @@ export function makeScene(container) {
       }
     }
 
-    const shotP = shot
-      ? hit
-        ? 0.5 + post * 1.78
-        : clamp((fp - shot.t) / Math.max(0.035, 1 - shot.t)) * 0.5
-      : 0
+    const chosenFoot = shot?.foot || (batting ? g.foot : 'auto')
+    const foot = chosenFoot && chosenFoot !== 'auto' ? chosenFoot :
+      lengthZone(d?.bounce) === 'short' ? 'back' : 'front'
+    const preview = !shot && !replay && batting && g.selection !== 'ground' ? g.selection : ''
+    const clip = preview || shot?.style || (shot?.advance ? 'advance' : shot?.type === 2 ? 'block' :
+      shot?.type === 1 ? 'loft' : Math.abs(shot?.angle ?? g.angle) > 1.07 ? 'pull' : 'drive')
+    const { clock: clipTime, swing: shotP } = strokePhase(fp, post, shot, hit)
     const manual = batting && g.runner && following
     const runs = manual
       ? runnerAt(g.runner, post)
@@ -812,13 +953,14 @@ export function makeScene(container) {
         : 0
     const moving = following && runs % 1 > 0.001
     const u = runs % 2 > 1 ? 2 - (runs % 2) : runs % 2
-    const footPush = shot?.foot === 'back' ? 0.36 : shot?.foot === 'front' ? -0.34 : 0
+    const plant = clamp((fp - 0.62) * 3.1) * (1 - clamp((post - 0.26) / 0.38))
+    const footPush = shot?.advance ? 0.39 : foot === 'back' ? -0.11 : 0.13
 
     bat.root.rotation.y = runs % 2 > 1 !== !!(manual && g.runner.returning && !replay) ? pi : 0
     bat.root.position.set(
       creaseX - 0.285 * g.hand + Math.min(1, runs * 6) * (0.75 + 0.285 * g.hand - creaseX),
       0,
-      9.46 - u * 18.8 - (shot?.advance && !moving ? 0.42 * Math.sin(pi * clamp(shotP)) : moving ? 0 : footPush * clamp(shotP * 2)),
+      9.46 - u * 18.8 - (moving ? 0 : footPush * plant),
     )
     non.root.position.set(-1.74 * g.arm + u * (1.74 * g.arm - 0.85), 0, -9.35 + u * 18.66)
     non.root.rotation.y = pi + bat.root.rotation.y
@@ -826,10 +968,15 @@ export function makeScene(container) {
     const dt = clamp((time - lastDrawTime) || 0.016, 0, 0.08)
     lastDrawTime = time
     // No distracting sky fireworks on routine balls: let the 3D player celebrations own the moment.
-    stepFireworks(dt)
+    if (profile.shadows) stepFireworks(dt)
 
     const isResult = phase === 'result' && !replay && !!res
-    const isWicketCeleb = hit && !replay && !!res?.out && (phase === 'result' || post > 0.22)
+    const decided = hit && (phase === 'result' || (post >= decisionTime(res) &&
+      (res.out !== 'Caught' || g.sounded || replay)))
+    const isWicketCeleb = decided && !replay && !!res.out
+    if (profile.shadows && !reducedMotion) {
+      env.cheer(decided && !replay && (res.out || res.runs >= 4) && (!isResult || clock < 1.8))
+    }
     const isMilestoneCeleb = isResult && !!g.milestone
     const isSixCeleb = isResult && !res?.out && res?.runs >= 6
     const isFourCeleb = isResult && !res?.out && res?.runs === 4
@@ -863,10 +1010,14 @@ export function makeScene(container) {
       time,
       run: moving ? 1 : isWicketCeleb && phase === 'result' ? 0.55 : 0,
       swing: shotP,
+      clip: live ? clip : 'stance',
+      clipTime,
       angle: (shot?.angle || 0) * g.hand,
       type: shot?.type,
       style: shot?.style || '',
-      foot: shot?.foot || 'auto',
+      foot,
+      plant,
+      strikeZ: strikerZ - bat.root.position.z + 0.11,
       reach: clamp(((d?.at[0] || 0) - creaseX) * g.hand + 0.285, -0.69, 1.08),
       load: easeWeight(fp),
       height: d?.at[1],
@@ -882,13 +1033,14 @@ export function makeScene(container) {
     // Ball & luminous trail. Boundaries and misses keep rolling/flying through the result phase.
     const points = []
     const ext = hit && res?.extended
-    const ballT = ext ? post + (phase === 'result' ? g.clock : 0) : post
+    const ballT = post
     if (hit) {
       for (let i = 7; i >= 0; i--) points.push(v(...res.position(Math.max(0, ballT - i * 0.017))))
     } else if (flight) {
       for (let i = 7; i >= 0; i--) points.push(v(...d.pos(Math.max(0, fp - i * 0.014))))
     }
-    const ballOn = live && !(ext && ballT > (res.endTime ?? res.duration))
+    const ballOn = live && !(ext && ballT >= (res.endTime ?? res.duration)) &&
+      !(hit && post >= res.keeperTime) && !(decided && res.out === 'Caught') && !(hit && phase === 'result' && !ext)
     ball.visible = shadow.visible = trail.visible = ballOn
     if (live) {
       ball.position.copy(points[points.length - 1])
@@ -896,11 +1048,11 @@ export function makeScene(container) {
       const axisDir = d?.seamAxis || 1
       ball.rotation.x = time * spinScale
       ball.rotation.z = time * (d?.spin ? spinScale * 0.65 * axisDir : 3.2 * axisDir)
-      ball.scale.setScalar(!g.camera && flight ? 1.16 : 1.0)
       shadow.position.set(ball.position.x, 0.019, ball.position.z)
       shadow.material.opacity = clamp(0.5 - ball.position.y * 0.04, 0.08, 0.48)
       trail.geometry.setFromPoints(points)
-      trail.material.color.setHex(following && res?.runs >= 6 ? 0xbeff43 : following && res?.runs === 4 ? 0x5fd6ff : 0xffffdc)
+      trail.material.opacity = flight ? 0.68 : 0.45
+      trail.material.color.setHex(decided && res.runs >= 4 && !res.out ? 0xbeff43 : 0xfff7d7)
       trail.frustumCulled = false
     }
 
@@ -915,12 +1067,12 @@ export function makeScene(container) {
     }
 
     // Bat sweet-spot spark ring
-    if (following && post < 0.32 && (res?.quality || 0) > 0.6) {
+    if (profile.shadows && !reducedMotion && following && post < 0.32 && (res?.quality || 0) > 0.6) {
       const f = post / 0.32
       spark.position.set(d.at[0], d.at[1], strikerZ - 0.1)
       spark.lookAt(cam.position)
       spark.scale.setScalar(0.6 + f * 3.1)
-      spark.material.opacity = (1 - f) * 0.85
+      spark.material.opacity = (1 - f) * 0.52
       spark.material.color.setHex(res.quality > 0.84 ? 0xbeff43 : 0xffe07a)
     } else {
       spark.material.opacity = 0
@@ -932,12 +1084,13 @@ export function makeScene(container) {
       for (let z = -8.95; z <= d.bounce; z += 0.45) pre.push(v(...d.point(z)))
       pre.push(v(...d.point(d.bounce)))
       hawkLine.geometry.setFromPoints(pre)
+      hawkLine.geometry.setDrawRange(0, hit ? pre.length : Math.max(2, pre.filter(pt => pt.z <= ball.position.z).length))
       hawkLine.visible = true
       const proj = []
       for (let z = d.bounce; z <= 10.1; z += 0.25) proj.push(v(...d.point(z)))
       hawkProj.geometry.setFromPoints(proj)
       hawkProj.material.color.setHex(d.onTarget ? 0xff4c5e : 0xbeff43)
-      hawkProj.visible = true
+      hawkProj.visible = hit || fp > 0.82
     } else {
       hawkLine.visible = hawkProj.visible = false
     }
@@ -968,7 +1121,7 @@ export function makeScene(container) {
 
     // Umpire broadcast signals on results
     let umpSignal = ''
-    if (hit && post > 0.2 && res) {
+    if (decided) {
       if (res.out) umpSignal = 'out'
       else if (res.wide) umpSignal = 'wide'
       else if (res.noBall) umpSignal = 'noball'
@@ -984,6 +1137,8 @@ export function makeScene(container) {
       : res?.out === 'Run out' || res?.out === 'Stumped'
         ? v(0, 0, 7.6)
         : v(g.arm * (g.around ? -1 : 1) * 0.85, 0, -5.2)
+    const reaction = following ? Math.min(0.26, res.pickup * 0.32) : 0
+    const pickupPoint = following ? v(...res.position(res.pickup)) : null
     const huddleModes = ['highfive', 'roar', 'jump', 'highfive', 'airplane', 'jump', 'clap', 'roar', 'highfive']
     for (let i = 0; i < def.length; i++) {
       const player = def[i],
@@ -996,7 +1151,7 @@ export function makeScene(container) {
         root.rotation.y = pi
         const bowlSide = g.arm * (g.around ? -1 : 1)
         root.position.set(bowlSide * (1.04 + fp * 0.63), 0, -9 - (1 - runP) * (g.pace ? 11.2 : 5.8) + fp * 2.1)
-        if (isWicketCeleb) {
+        if (isWicketCeleb && !following) {
           // Bowler turns inward toward the huddle / stumps and roars or runs airplane!
           const rush = phase === 'result' ? clamp(clock * 0.9, 0, 1) : clamp((post - 0.25) * 0.8, 0, 0.75)
           root.position.lerp(celebCenter.clone().add(v(0, 0, isCatch ? -1.4 : 0.0)), rush * (isCatch ? 0.92 : 0.65))
@@ -1014,15 +1169,21 @@ export function makeScene(container) {
         player.pose({
           time,
           run: run ? (g.pace ? 1 : 0.7) : flight ? 0.56 : isWicketCeleb && phase !== 'result' ? 0.8 : 0,
+          stride: run ? stridePhase(clock) : null,
           bowl: run && runP > 0.68 ? (runP - 0.68) * 1.9 : flight ? 0.57 + Math.min(0.64, fp * 1.2) : -1,
           pace: g.pace ? 1 : 0,
           celeb: bowlCeleb,
           celebPhase: cPhase,
         })
       } else if (!following) {
+        let gloveHeight = 0.64
         if (i === 0 && d && (flight || hit)) {
-          const grab = res?.byes ? clamp((fp - 0.68) * 1.4, 0, 0.55) : clamp((fp - 0.68) * 2.6)
-          root.position.x += (clamp(d.at[0], -1, 1) - root.position.x) * grab
+          const grab = clamp((fp - 0.66) * 2.05)
+          const take = hit && res.keeperTime ? clamp(post / res.keeperTime) : 0
+          const glove = take ? d.point(13.65) : d.at
+          const x = d.at[0] + (glove[0] - d.at[0]) * take
+          root.position.x += (clamp(x, -1.92, 1.92) - root.position.x) * (grab + (1 - grab) * take)
+          gloveHeight += (clamp(glove[1], 0.18, 2.02) - gloveHeight) * take
         }
         if (isWicketCeleb) {
           // Teammates sprint inward to mob the bowler around a lively circle
@@ -1043,20 +1204,20 @@ export function makeScene(container) {
         player.pose({
           time,
           run: isWicketCeleb && phase !== 'result' ? 0.85 : 0,
-          catchY: !isWicketCeleb && !isMilestoneCeleb && i === 1 ? 0.67 : !isWicketCeleb && !isMilestoneCeleb && i === 0 && hit ? 0.64 : -1,
+          catchY: !isWicketCeleb && !isMilestoneCeleb && i === 1 ? 0.67 : !isWicketCeleb && !isMilestoneCeleb && i === 0 && hit ? gloveHeight : -1,
           celeb: fCeleb,
           celebPhase: cPhase,
         })
       }
       if (following) {
-        const end = v(...res.position(res.pickup)),
+        const end = pickupPoint.clone(),
           from = root.position.clone()
         const dist = from.distanceTo(end)
         const step =
           i === res.fielder
-            ? clamp((post - 0.26) / Math.max(0.05, res.pickup - 0.26))
+            ? clamp((post - reaction) / Math.max(0.001, res.pickup - reaction))
             : isWicketCeleb
-              ? clamp(((phase === 'result' ? clock : post - 0.3) * (0.68 + (i % 3) * 0.14)), 0, 0.92)
+              ? clamp(((phase === 'result' ? clock : post - decisionTime(res)) * (0.68 + (i % 3) * 0.14)), 0, 0.92)
               : clamp(((post - 0.32) * 5.5) / Math.max(1, dist), 0, 0.26)
         if (i === 0 && res.throwing && res.fielder !== 0 && !isWicketCeleb) {
           end.set(0, 0, 10.34)
@@ -1072,8 +1233,8 @@ export function makeScene(container) {
           : end
         root.position.lerp(targetPos, step)
         root.position.y = 0
-        if (i === res.fielder && post >= res.pickup - 0.1 && !isWicketCeleb)
-          root.position.addScaledVector(from.clone().sub(end).setY(0).normalize(), 0.31)
+        if (i === res.fielder && !isWicketCeleb)
+          root.position.addScaledVector(from.clone().sub(end).setY(0).normalize(), 0.31 * step)
         root.rotation.y = isWicketCeleb && i !== res.fielder
           ? Math.atan2(root.position.x - celebCenter.x, root.position.z - celebCenter.z)
           : isWicketCeleb && i === res.fielder
@@ -1081,7 +1242,13 @@ export function makeScene(container) {
             : isMilestoneCeleb
               ? Math.atan2(root.position.x - bat.root.position.x, root.position.z - bat.root.position.z)
               : Math.atan2(from.x - targetPos.x, from.z - targetPos.z)
-        const isDiving = i === res.fielder && res.diving && res.pickup - post < 0.34 && post < res.pickup + 0.35
+        const throwing = i === res.fielder && res.throwing && post >= res.pickup && !isWicketCeleb
+        if (throwing) {
+          const turn = Math.atan2(root.position.x, root.position.z - 10)
+          const delta = turn - root.rotation.y
+          root.rotation.y += Math.atan2(Math.sin(delta), Math.cos(delta)) * clamp((post - res.pickup) / 0.27)
+        }
+        const isDiving = i === res.fielder && res.diving && res.pickup - post < 0.34 && post < res.pickup + 0.16
         const followCeleb = isWicketCeleb
           ? (i === res.fielder
               ? (phase !== 'result' && post < res.pickup + 0.75 ? 'kneeslide' : 'roar')
@@ -1092,11 +1259,12 @@ export function makeScene(container) {
         player.pose({
           time,
           run: !isWicketCeleb && step > 0 && step < 0.94 ? 1 : (isWicketCeleb && i !== res.fielder && step < 0.78 ? 0.85 : 0),
-          dive: isDiving ? clamp(1 - Math.abs(post - res.pickup) / 0.34) : 0,
+          dive: isDiving ? clamp(1 - Math.abs(post - res.pickup) / (throwing ? 0.16 : 0.34)) : 0,
+          throwAge: throwing ? (post - res.pickup) * 0.32 / gatherSeconds(res.byes) : -1,
           celeb: followCeleb,
           celebPhase: cPhase,
           catchY:
-            !isWicketCeleb && !isMilestoneCeleb && i === res.fielder && res.pickup - post < 0.31
+            !isWicketCeleb && !isMilestoneCeleb && i === res.fielder && res.pickup - post < 0.31 && post < res.pickup + 0.45
               ? post > res.pickup + 0.1
                 ? 1.32
                 : end.y
@@ -1106,11 +1274,28 @@ export function makeScene(container) {
     }
 
     // Color-coded bowling cursor (Cricket 07 yorker/full=green, good=amber, short/bouncer=red)
+    if (run && !replay && deliveryRef !== g) {
+      deliveryRef = g
+      const nodes = [ball, ...bails]
+      for (const player of [bat, non, ...def, ump]) {
+        nodes.push(player.root, ...player.root.children.filter(child => !child.isSkinnedMesh))
+        if (player.rig) nodes.push(player.rig.kit.skeleton.bones[1])
+      }
+      tape = new DeliveryTape(nodes, profile.shadows ? 720 : 300)
+    }
+    if (tape && deliveryRef === g && phase !== 'result') {
+      const cursor = run ? clock : flight ? fp : post
+      if (!replay) tape.capture(phase, cursor)
+      else if (tape.play(phase, cursor)) {
+        for (const player of [bat,non,...def]) player.rig?.sync()
+        shadow.position.set(ball.position.x, 0.019, ball.position.z)
+      }
+    }
     const curZ = d ? d.bounce : g.length
-    const curColor = curZ >= 5.7 ? 0xbcff33 : curZ >= 3.6 ? 0xffd166 : 0xff5a6a
+    const curColor = lengthZone(curZ) === 'full' ? 0xbcff33 : lengthZone(curZ) === 'short' ? 0xff5a6a : 0xffd166
     target.material.color.setHex(curColor)
     targetCore.material.color.setHex(curColor)
-    target.visible = targetCore.visible = marker.visible = !hit && (!batting || run || flight) && fp < 0.77
+    target.visible = targetCore.visible = marker.visible = !hit && (!batting || run || flight) && fp < 0.94 && (!flight || d.pos(fp)[2] < d.bounce - 0.75)
     target.position.set(d ? d.x : g.line, 0.027, curZ)
     targetCore.position.set(target.position.x, 0.026, target.position.z)
     marker.position.copy(target.position)
@@ -1123,11 +1308,27 @@ export function makeScene(container) {
     const zOff = Number(g.camZoom) || 0
     const followBall = g.camFollow !== false
     const ease = (t) => clamp(t) ** 2 * (3 - 2 * clamp(t))
-    const zoom = ease((runP - 0.38) * 0.77 + fp * 0.66)
+    const zoom = ease((runP - 0.32) * 0.94 + fp * 0.94)
 
     let e, l, fov
-    if (replay) {
-      // Dramatic side-on Hawk-Eye replay angle
+    const view = shotFor(g, ballPos)
+    if (renderer.domElement.dataset.view !== view) renderer.domElement.dataset.view = view
+    const tracking = view === 'tracking'
+    // Clear the projected leg-before line once the pad impact is visible.
+    for (const player of def) player.root.visible = !tracking
+    non.root.visible = !tracking
+    contactShadows.visible = !tracking
+    bat.root.visible = !(tracking && hit && post > 0.16)
+    reviewDots.forEach((dot, i) => {
+      dot.visible = tracking && (i === 0 ? hit || g.bounced : hit && (i === 1 || post > 0.16))
+      if (dot.visible) dot.position.set(...(i === 0 ? d.point(d.bounce) : i === 1 ? d.at : d.stumps))
+    })
+    if (tracking) {
+      const push = ease((fp - 0.58) / 0.42)
+      e = v(0.02, 2.95 - push * 1.35, -17 + push * 10)
+      l = v(0, 0.49, 8.6)
+      fov = 16 - push * 7
+    } else if (view === 'slow') {
       e = v(11.8, 2.5, 2.2)
       l = v(0, 0.82, 8.2)
       fov = 25
@@ -1193,21 +1394,38 @@ export function makeScene(container) {
       fov = clamp(fov + zOff, 6, 72)
     }
 
-    if (followBall && following && post > 0.19) {
-      const angle = res.angle + (res.angle > 0 ? -1 : 1) * 1.03
-      const dist = Math.hypot(ballPos.x, ballPos.z)
-      e = v(68 * Math.sin(angle), res.runs >= 6 ? 11.2 : 13.5, -68 * Math.cos(angle))
-      l = v(ballPos.x * 0.95, Math.max(1.05, ballPos.y * 0.88), ballPos.z * 0.95)
-      fov = (2 * Math.atan((6.7 + Math.min(3, dist * 0.09) + ballPos.y * 0.4) / e.distanceTo(l)) * 180) / pi
-      if (res.throwing && post > res.pickup + 0.36) {
-        e = v(14, 5.1, 1)
-        l = v(0, 0.86, 9)
-        fov = 22
+    if (['follow','chase','rope'].includes(view) || (view === 'result' && followBall && following)) {
+      // Keep one camera through the chase, gather and release. Lead the ball
+      // towards the intercept, then frame both ends of a close return.
+      const angle = res.angle + (res.angle > 0 ? -1 : 1) * (replay ? 0.82 : 1.03)
+      e = v(68 * Math.sin(angle), replay ? 8.5 : 13.5, -68 * Math.cos(angle))
+      l = ballPos.clone()
+      const lead = Math.min(0.32, 3.4 / Math.max(1, pickupPoint.distanceTo(l)))
+      if (post < res.pickup) l.lerp(pickupPoint, lead)
+      let span = (replay ? 4.2 : 6.4) + Math.min(2.5, l.length() * 0.06) + ballPos.y * 0.36
+      if (res.throwing) {
+        const release = res.pickup + gatherSeconds(res.byes)
+        const arrival = res.overthrowStart ?? res.duration
+        const returning = ease((post - release) / Math.max(0.01, arrival - release))
+        const toCrease = ease((12 - Math.hypot(ballPos.x, ballPos.z - 10)) / 9) * returning
+        l.lerp(v(0, 0.84, 9.8), toCrease * 0.8)
+        span += Math.sin(returning * pi) * 2.5 - 2.3 * toCrease
       }
+      if (view === 'chase') {
+        const close = ease((post - res.pickup + 0.85) / 0.65) * (1 - ease((post - res.pickup) / 0.32))
+        l.lerp(def[res.fielder].root.position, close * 0.18)
+        span *= 1 - close * 0.32
+      }
+      if (view === 'rope') {
+        const close = ease((Math.hypot(ballPos.x, ballPos.z) - 56) / 9)
+        span *= 1 - 0.45 * close
+        e.y -= 6.2 * close
+      }
+      l.y = Math.max(0.95, l.y * 0.9)
+      fov = (2 * Math.atan(span / e.distanceTo(l)) * 180) / pi
     }
 
-    // Cinematic hero close-up orbit cameras on milestones, wicket huddles, and sixes!
-    if (phase === 'result' && !replay && res) {
+    if (phase === 'result' && followBall && !replay && res) {
       if (g.milestone) {
         const orbit = clock * 0.42 - 0.35
         e = bat.root.position.clone().add(v(Math.sin(orbit) * 5.8, 1.95, -Math.cos(orbit) * 5.8))
@@ -1230,9 +1448,13 @@ export function makeScene(container) {
 
     // Subtle broadcast camera shake on big moments (bowled / six / direct hit)
     let shake = 0
-    if (hit && post < 0.38 && res) {
-      if (res.out === 'Bowled' || res.out === 'Run out') shake = (1 - post / 0.38) * 0.18
-      else if (res.runs >= 6 && post < 0.22) shake = (1 - post / 0.22) * 0.11
+    if (hit && !replay && !reducedMotion && res.out === 'Bowled')
+      shake = Math.max(0, 1 - Math.abs(post - 0.1) / 0.1) * 0.045
+    if (hit && !replay && !reducedMotion && g.impactDuration && post < 0.105) {
+      const age = g.impactDuration - g.hold + post
+      const amplitude = 0.002 * e.distanceTo(l) * Math.tan(fov * pi / 360)
+      l.y += amplitude * Math.cos(age * 102) * (1 - post / 0.105) * 3
+      l.x += amplitude * Math.sin(age * 96) * (1 - post / 0.105)
     }
     fov *= Math.max(1, 1.05 / cam.aspect)
     cam.position.copy(e)
@@ -1244,14 +1466,41 @@ export function makeScene(container) {
     cam.fov = fov
     cam.updateProjectionMatrix()
 
-    def[0].root.visible = !back || following
+    if (ballOn) {
+      const worldPerPixel = 2 * e.distanceTo(ball.position) * Math.tan(fov * pi / 360) / innerHeight
+      ball.scale.setScalar(clamp(worldPerPixel * (flight ? 4.3 : 3.4) / 0.082, 1, 5.5))
+      outline.visible = worldPerPixel > 0.009
+    }
+    def[0].root.visible = !tracking && (!back || following)
     ump.root.visible = !replay || following
-    renderer.render(scene, cam)
+    actors.children.forEach(({ position }, i) =>
+      contactShadows.setMatrixAt(i, groundMatrix.makeTranslation(position.x, 0.018, position.z)))
+    contactShadows.instanceMatrix.needsUpdate = true
+    if (profile === profiles.Cinematic && !effectFailed) {
+      try {
+        postFX ??= television(renderer)
+        postFX.draw(scene, cam)
+      } catch (error) {
+        console.warn('Cinematic effects unavailable, rendering directly',error)
+        effectFailed = true
+        postFX?.dispose()
+        postFX = null
+      }
+    }
+    if (!postFX) renderer.render(scene, cam)
 
     // Broadcast picture-in-picture inset
-    const inset = innerWidth > 710 && innerHeight > 520 && !replay && phase !== 'result'
+    const inset = profile.inset && innerWidth > 710 && innerHeight > 520 && !replay && phase !== 'result'
     monitor.hidden = !inset
     if (inset) {
+      const label = following ? 'BETWEEN WICKETS' : flight ? g.batter.name : g.bowlerLabel
+      if (monitor.dataset.label !== label) {
+        monitor.dataset.label = label
+        monitor.textContent = ''
+        const caption = document.createElement('div')
+        caption.textContent = label
+        monitor.appendChild(caption)
+      }
       const w = Math.round(Math.min(innerWidth * 0.148, innerHeight * 0.255)),
         h = Math.round(w * 0.76)
       const x = Math.round(innerWidth * 0.03),
@@ -1281,5 +1530,5 @@ export function makeScene(container) {
     return ray.ray.intersectPlane(new T.Plane(v(0, 1, 0), 0), v())
   }
 
-  return { draw, roster, pick, lighting, setVenue }
+  return { draw, roster, pick, lighting, setVenue, graphics }
 }

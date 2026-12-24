@@ -2,6 +2,7 @@ let ctx,
   bus,
   crowd,
   noise,
+  bed = 0.042,
   enabled = true
 
 export const muted = () => !enabled
@@ -35,11 +36,35 @@ export function unlock() {
   src.start()
 }
 
+export function setCrowdBed(level) {
+  bed = level
+  ambience(bed)
+}
+
+// Reuse the existing audio layers. Thin edges have no willow body, thick
+// edges mix the two buses, and a missed swing keeps only the air layer.
+export function contactMix(result, played) {
+  if (result.noBall) fx('noball')
+  if (result.out === 'Lbw') return fx('pad')
+  if (result.miss) {
+    if (played) fx('dive', 0.38)
+    return
+  }
+  if (result.contact === 'edge') return fx('edge')
+  if (result.contact === 'thick') {
+    fx('bat', 0.52)
+    fx('edge', 0.65)
+    return
+  }
+  fx('bat', result.quality * 1.15)
+}
+
 export function ambience(amount) {
   if (!ctx) return
   crowd.gain.cancelScheduledValues(ctx.currentTime)
-  crowd.gain.setTargetAtTime(amount, ctx.currentTime, 0.1)
-  if (amount > 0.12) crowd.gain.setTargetAtTime(0.048, ctx.currentTime + 0.65, 0.9)
+  const gain = amount > 0.12 ? Math.min(0.92, amount * (0.85 + 4 * bed)) : amount
+  crowd.gain.setTargetAtTime(gain, ctx.currentTime, 0.1)
+  if (amount > 0.12) crowd.gain.setTargetAtTime(bed, ctx.currentTime + 0.65, 0.9)
 }
 
 function tone(hz, end, duration, vol, wait = 0, type = 'sine') {
@@ -85,8 +110,8 @@ export function fx(name, intensity = 1) {
     ambience(0.18 + 0.12 * q)
   }
   if (name === 'edge') {
-    tone(2200, 1100, 0.045, 0.38)
-    burst(3600, 3.0, 0.03, 0.32)
+    tone(2200, 1100, 0.045, 0.38 * intensity)
+    burst(3600, 3.0, 0.03, 0.32 * intensity)
     ambience(0.28)
   }
   if (name === 'bounce') {
@@ -98,7 +123,7 @@ export function fx(name, intensity = 1) {
     burst(300, 1.2, 0.05, 0.2)
   }
   if (name === 'dive') {
-    burst(880, 0.9, 0.22, 0.24)
+    burst(880, 0.9, 0.22, 0.24 * intensity)
   }
   if (name === 'four') {
     ;[440, 554, 659].forEach((n, i) => tone(n, n * 1.01, 0.26, 0.18, i * 0.04))
@@ -125,17 +150,22 @@ export function fx(name, intensity = 1) {
   if (name === 'bowled') {
     // Timber rattling chaos!
     tone(1520, 640, 0.09, 0.45)
-    tone(1180, 380, 0.14, 0.34, 0.045)
-    tone(920, 310, 0.11, 0.28, 0.095)
+    fx('bails')
     tone(160, 58, 0.28, 0.58, 0.02)
     burst(2400, 1.6, 0.12, 0.3, 0.01)
     ambience(0.62)
   }
+  if (name === 'bails') {
+    tone(1180, 380, 0.14, 0.34 * intensity, 0.045)
+    tone(920, 310, 0.11, 0.28 * intensity, 0.095)
+  }
   if (name === 'runout') {
+    fx('bails', 0.64)
     for (let i = 0; i < 3; i++) tone(800 - 120 * i, 310, 0.1, 0.32, 0.06 * i)
     ambience(0.46)
   }
   if (name === 'stumped') {
+    fx('bails', 0.58)
     tone(1280, 520, 0.08, 0.36)
     tone(700, 260, 0.12, 0.3, 0.065)
     ambience(0.48)

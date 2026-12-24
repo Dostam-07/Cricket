@@ -19,8 +19,13 @@ export function shirtFront(team,mirror){
  }
  pos.needsUpdate=true;uv.needsUpdate=true
  geometry.computeVertexNormals()
- const texture=new T.TextureLoader().load(team.shirt)
+ const panel=new T.Mesh(geometry,new T.MeshStandardMaterial({roughness:.86,side:T.DoubleSide}))
+ panel.visible=false
+ const texture=new T.TextureLoader().load(team.shirt,()=>{panel.visible=true},undefined,()=>{
+   console.warn('Kit texture unavailable. Using team colours.',team.code)
+ })
  texture.colorSpace=T.SRGBColorSpace
  texture.anisotropy=4
- return new T.Mesh(geometry,new T.MeshStandardMaterial({map:texture,roughness:.86,side:T.DoubleSide}))
+ panel.material.map=texture
+ return panel
 }

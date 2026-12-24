@@ -4,6 +4,51 @@ A 3D browser cricket game built with Three.js featuring aerodynamic ball physics
 
 ![Powerplay Cricket 07 Home Screen](docs/media/menu.jpg)
 
+## Timing a delivery
+
+**Batting.** In Nets → Batting, press Q before the run-up to cycle Auto, Front and Back. Aim with the arrows, choose a stroke below and press Enter to start. Press Space in green to time the selected stroke. You can change the selection until you commit. For a straight loft, try front foot on a full ball, 2, then Space. S and the existing shot shortcuts still play directly.
+
+| Key | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| Stroke | Drive | Loft | Block | Advance | Scoop | Helicopter | Reverse sweep | Uppercut |
+
+Good contact holds for 42 ms and Perfect contact for 56 ms. Edges and misses continue immediately. Early and Late lose speed and increase the risk of an edge. Watch how the timing band changes with the chosen foot, line, length, confidence and difficulty.
+
+**Bowling.** Enter starts your run. Tap J as the cursor crosses each of the three white marks, then press S in green. Space also taps during the stride section and releases during the last section. Full rhythm halves the aim error for a given release offset. Skipping all three taps preserves the original release-only controls. Overstepping still depends on release time.
+
+**Broadcast.** PART shows partnership runs including extras. PROJ extrapolates the current rate over the innings and disappears during chases, Tests and practice. R uses recorded transforms for the last delivery. In an LBW review the pitch, pad and projected stump positions are cyan, amber and red.
+
+| Three taps before release | LBW review |
+|---|---|
+| ![Bowling meter](docs/media/stride.jpg) | ![Tracked LBW trajectory](docs/media/review.jpg) |
+
+## Match feel update
+
+Start with **Nets → Batting**. Press Enter to face a ball. Use the arrows to aim and S near the middle of the green band. Hold Shift to preview the narrower loft window, then press S. Q cycles Auto, Front and Back before the run-up. Front foot suits a full ball and back foot suits a short ball. Z and X let you shuffle until 65% of the flight. The band reflects shot choice, reach, length, batter skill, difficulty and confidence. An out-of-reach cue means you may need to leave the ball. The result shows timing in milliseconds and distinguishes mistakes such as reaching or playing across a full ball.
+
+After contact the radar switches to the live ball. Watch for **Pickup** and **Return** while deciding to run (D), queue a second (D again) or cancel (A). C cycles cameras. Shift+C opens the existing camera settings. Turn follow off to keep your chosen angle through the result. R replays the delivery without recording another ball.
+
+In **Nets → Bowling**, select 1–8, move the target with the arrows, then press Enter and release with S or Space in green. The target text updates with length and side. The feedback separates the CPU batter's timing from your release. A catch needs one S press or a tap on the ring while green. A short chance slows briefly. Early inputs and timeouts drop it. The decision waits for the ball to arrive.
+
+| Timing and landing point | Timed catch in the deep |
+|---|---|
+| ![Reading length in the batting camera](docs/media/match-flight.jpg) | ![Catch cue and the live ball on radar](docs/media/match-catch.jpg) |
+
+### Graphics and compatibility
+
+Open Esc → Graphics during play. The browser saves the choice locally under `pp-graphics`. A standalone file and a hosted app can have separate storage. Both builds use WebGL 2. Integrated graphics can run the game if the browser exposes WebGL 2. If it is unavailable the game gives a recovery message. There is no software-only 2D mode.
+
+| Profile | Main render budget | Shadows and extras |
+|---|---|---|
+| Auto | Starts with Eco on devices reporting at most 4 logical cores or 4 GB memory, otherwise Balanced | Switches down between balls when at least 40 of the last 75 sampled frames take over 34 ms. Stays down for the session. |
+| Eco | 0.9× maximum pixel ratio, 0.58 MP | Contact shadows, smaller crowd texture and instanced spectator cards, no inset or impact flash |
+| Balanced | 1.25× maximum, 1.6 MP | 1024 shadow map, cheering crowd, desktop inset |
+| Cinematic | 1.75× maximum, 4.1 MP | 2048 shadow map, desktop inset, screen-space ambient occlusion, bloom and colour grading |
+
+The overlay and input controls stay at browser resolution. Multisample antialiasing is set when the renderer starts. Reopen the game after saving Eco to start without it. The camera respects reduced-motion preferences for shake. A missing shirt texture leaves team colours visible.
+
+See the [audit, implementation priorities and reference notes](docs/match-feel.md). All new GLB and baked visual assets are original and embedded. The existing audio effects are remixed for contact, bails and crowd pressure. No new downloads or account are required for solo play.
+
 ## Gameplay Previews
 
 ### 3D Wicket Celebration Huddle (No Confetti Spam)
@@ -27,6 +72,11 @@ Switch to **Whites** on the home screen for traditional kits and a red leather b
 ![Whites Red Ball Running](docs/media/whites-running.gif)
 
 ## Feature Gallery
+
+### Phases 1-5: Feel, Rhythm Bowling, Skinned Rig & TV Score Bug
+| Dynamic Timing Meter & Skinned GLB Batter | Run-Up Rhythm Stride Bowling (J / Space) |
+| :---: | :---: |
+| ![Batting Dynamic Timing Meter](docs/media/batting-phase1.jpg) | ![Rhythm Stride Bowling](docs/media/rhythm-bowling.jpg) |
 
 ### Upgraded Home Screen, Nets Practice & Multiplayer Hub
 | Nets Practice (Primary Mode Tab) | Multiplayer Hub (Local 2P + Online 1v1) |
@@ -92,6 +142,12 @@ Open the **Multiplayer** tab on the home screen to play **Local 2P (Pass & Play)
 
 ## Key Features
 
+- **Phases 1-5 Engine Architecture (55 Verified Checks):**
+  - **Feel & Timing (src/feel.js):** Graded 42-56 ms **hit-stop** + directional camera shake on clean contact (never on edges/misses), **Ashes-style shot & footwork selection** (1-8 choose shot, Q foot, Space times it), live **Early / Good / Perfect / Late** meter synced to contactModel(), and **run-up rhythm bowling** (J stride taps scale release accuracy).
+  - **Skinned GLB Characters (src/rig.js, src/assets/player.glb):** THREE.AnimationMixer weighted skeleton with clip cross-fading (crossFadeTo(next, 0.15)) and aligned 3-stage shots (backlift -> swing -> follow-through).
+  - **Camera Director & Replay Tape (src/director.js):** Shots for batting, run-up, ball-follow, fielder chase, boundary rope, slow-mo replay (DeliveryTape records & interpolates real transforms), and **LBW Hawk-Eye tracking** with pitch/impact/stumps markers; **TV score bug** shows live **partnership** and **projected score**.
+  - **Tiered Visuals (src/graphics.js, src/television.js, src/assets/pavilion.glb, stands.png):** **Auto / Eco / Balanced / Cinematic** profiles with session slow-frame downgrade, baked pavilion lightmap, instanced contact shadows, low-tier sprite/card crowd, dynamic **pitch wear** decals, and single-pass **SSAO + bloom + color grading** on Cinematic.
+  - **Layered Audio (src/audio.js):** contactMix() layered willow/edge/thick-edge/pad/air-miss sounds, match-situation-driven **crowd bed** (crowdBed()), and timber/bail rattle on bowled/run-out/stumped.
 - **Primary Mode Rail & Unified Match Controls** - Segmented pill bar featuring **`Cup 2011`**, **`World 2026`**, **`IPL`**, **`Legends`**, and **`Nets`** as top-level modes. Match modes use a single unified **Overs** dropdown (`1`, `2`, `5`, `10`, `T20 · 20 overs`, `ODI · 50 overs`, `Test match`) alongside **Difficulty** and **Series** (with `Knockout cup` automatically disabled for `Test match` so invalid combinations cannot happen). Nets mode swaps in a dedicated **Batting / Bowling** toggle, **Difficulty** selector, unlimited overs, no toss, and wickets that do not end your session.
 - **Toss-First Pre-Match Flow** - New matches always proceed through **1 Teams -> 2 Confirm Playing XI -> 3 Coin Toss** (with **Edit XI** round-trip support). The coin toss decides who bats or bowls first.
 - **Interactive New-Player Walkthroughs** - First time batting or bowling in CPU matches launches a step-by-step guide with **Next ->**, **Skip**, and **2 unrecorded live trial balls** so you can dial in timing and line without affecting match stats. Replay either walkthrough anytime from **Pause -> How to play**.
@@ -116,7 +172,9 @@ Open the **Multiplayer** tab on the home screen to play **Local 2P (Pass & Play)
 | --- | --- |
 | Face ball / start run-up / skip result | `Enter` |
 | Aim shot or move bowling cursor | `Arrow keys` (or click/tap pitch & outfield) |
-| Play ground stroke / loft (with 3D arc preview) | `S` / `Shift + S` (or `Space` / `L`) |
+| Play ground stroke / loft (with 3D arc preview) | `S` / `Shift + S` or `L` |
+| Pick stroke then time the shot | `1–8`, then `Space` |
+| Tap stride marks before releasing | `J` on each white mark |
 | Advance down the pitch / defend | `D` / `W` (or `B`) |
 | Creative shots (`Scoop` / `Heli` / `Reverse` / `Uppercut`) | `E` / `T` / `Y` / `U` |
 | Shuffle crease left / right (hold before hit) | `Z` / `X` (or `Z <-` / `X ->` buttons) |
@@ -138,9 +196,10 @@ Gamepads using the standard W3C mapping are also supported (left stick/D-pad to 
 npm run build   # Builds multi-file dist/ + standalone Powerplay-International.html
 npm run dev     # Builds and serves dist/ at http://localhost:4173
 npm run mp      # Starts the WebSocket server for Online 1v1 multiplayer
-npm test        # Runs unit tests (41 passing checks)
+npm test        # Runs unit tests (55 passing checks)
 node verify.cjs # Runs deterministic end-to-end match verification in Chrome
 npm run preview # Runs a short real-time Chrome smoke test
+node verify.cjs # One-over match in installed Chrome, including graphics and replay
 ```
 
 ## Project Structure
@@ -155,6 +214,12 @@ npm run preview # Runs a short real-time Chrome smoke test
 ├── Powerplay-International.html # Standalone offline build
 ├── docs/media/                  # README screenshots and animated gameplay GIFs
 ├── src/
+│   ├── feel.js                  # Hit-stop, stride rhythm, stroke phase, crowd bed
+│   ├── rig.js                   # Skinned GLB loader, AnimationMixer cross-fading, baked pavilion
+│   ├── director.js              # Camera director + DeliveryTape transform replay
+│   ├── graphics.js              # Auto / Eco / Balanced / Cinematic profiles
+│   ├── television.js            # Single-pass SSAO, bloom & color grading (Cinematic tier)
+│   ├── assets/                  # player.glb, pavilion.glb, baked stands.png lightmap
 │   ├── cricket.js               # Aerodynamic physics, rules, Powerplay, stamina, stats
 │   ├── cameras.js               # 6 batting + 6 bowling camera presets & defaults
 │   ├── voice.js                 # Web Speech API spoken commentary engine
@@ -172,7 +237,7 @@ npm run preview # Runs a short real-time Chrome smoke test
 │   ├── tokens.css               # Unified design token layer
 │   ├── polish.css               # Broadcast UI polish, mode pill rail, Nets panel, walkthrough card
 │   └── template.html / *.css    # Layout shell and broadcast styling
-└── test*.mjs                    # Node unit tests (41 passing checks)
+└── test*.mjs                    # Node unit tests (55 passing checks)
 ```
 #   C r i c k e t  
  

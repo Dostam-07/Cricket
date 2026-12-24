@@ -1037,3 +1037,36 @@ footer#venue .sep {
     scroll-behavior: auto !important;
   }
 }
+
+.graphics-choice {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  padding:10px 12px; margin:0 0 12px; background:#172b45; border-radius:8px;
+  color:white; font-size:13px; font-weight:700;
+}
+.graphics-choice select {width:auto; min-width:0; color:white; background:#081829; border:1px solid #62798d; padding:8px; border-radius:6px}
+#graphics-status {color:#bcf255; font-size:11px}
+#catch-qte {left:23%; top:54%; width:110px; height:110px}
+@media(max-width:620px) {
+  #catch-qte {left:50%; top:69%; width:92px; height:92px}
+  #catch-qte b {font-size:21px}
+  #meter {width: min(50vw, 240px)}
+}
+
+#board .rate { flex-direction:column; gap:0.2em; line-height:1.1; padding:0 0.75em }
+#board .rate small { color:white; font-size:0.73em; letter-spacing:.06em }
+#meter:not(.rhythm) div:before {
+  content: ''; position: absolute; top: -2px; bottom: -2px;
+  left: calc(50% - var(--perfect, 0%)); width: calc(var(--perfect, 0%) * 2);
+  border-radius: 2px; background: #ecffbb; box-shadow: 0 0 6px #bfff40;
+}
+#meter.rhythm div:before {
+  content:''; position:absolute; inset:-3px 0; pointer-events:none;
+  background:linear-gradient(90deg,transparent 10.1%,white 10.1% 11.1%,transparent 11.1% 22.7%,
+    white 22.7% 23.7%, transparent 23.7% 35.3%, white 35.3% 36.3%, transparent 36.3%);
+}
+#meter.rhythm b { white-space:pre; color:#e3f4ff }
+@media(max-width:900px) {
+  #board .rate small {font-size:0.62em}
+  #board .rate {padding:0 .36em}
+  #board .pair {gap:.5em}
+}

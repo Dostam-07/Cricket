@@ -1,5 +1,13 @@
 import { overText, done } from './cricket.js'
 
+export function scoreContext(s, limit, target, test) {
+  const fall = s.fow?.at(-1)
+  const stand = s.score - (fall?.score ?? 0)
+  const projected = !test && !target && s.balls > 0 && s.balls < limit && s.wickets < 10
+    ? Math.round(s.score * limit / s.balls) : null
+  return { stand, projected }
+}
+
 export function scoreboard(s, t, opp, limit, target, practice = false, test = false) {
   const board = document.getElementById('board')
   const pair = [s.striker, s.partner]
@@ -29,6 +37,7 @@ export function scoreboard(s, t, opp, limit, target, practice = false, test = fa
         '</i>',
     )
     .join('')
+  const { stand, projected } = scoreContext(s, limit, target, test)
   const chase = practice
     ? 'NETS'
     : s.freeHit
@@ -58,7 +67,8 @@ export function scoreboard(s, t, opp, limit, target, practice = false, test = fa
     '</div><div class="balls">' +
     last +
     '</div><div class="rate' + (s.freeHit ? ' freehit' : '') + '">' +
-    chase +
+    '<span>' + chase + '</span>' +
+    (practice ? '' : '<small>PART ' + stand + (projected == null ? '' : ' · PROJ ' + projected) + '</small>') +
     '</div>'
 }
 

@@ -19,10 +19,15 @@ export const pitchTypes = {
 export const pitchNames = Object.keys(pitchTypes)
 
 // Classify where the ball pitches for HUD / commentary / cursor color.
+export function lengthZone(z) {
+  return z >= 5.7 ? 'full' : z >= 3.6 ? 'good' : 'short'
+}
+
 export function lengthName(z) {
   if (z >= 7.6) return 'Yorker'
-  if (z >= 5.7) return 'Full'
-  if (z >= 3.6) return 'Good length'
+  const zone = lengthZone(z)
+  if (zone === 'full') return 'Full'
+  if (zone === 'good') return 'Good length'
   if (z >= 1.9) return 'Short'
   return 'Bouncer'
 }
@@ -565,9 +570,25 @@ export function delivery({
   }
 }
 
-export function resolve(ball, shot, level) {
+export const idealContact = 0.915
+export const gatherSeconds = (byes = false) => byes ? 0.35 : 0.32
+
+// Ramps need pace and bounce, while a helicopter needs a full ball.
+// Use the same intended direction for the preview and the played shot.
+export function strokeFit(style, zone, angle, hand) {
+  switch (style) {
+    case 'uppercut': return { angle: hand * 2.05, penalty: zone === 'short' ? 0 : zone === 'full' ? 0.22 : 0.11 }
+    case 'helicopter': return { angle: -hand * 0.68, penalty: zone === 'full' ? 0 : zone === 'short' ? 0.2 : 0.08 }
+    case 'reverse': return { angle: -hand * 1.28, penalty: zone === 'short' ? 0.16 : 0 }
+    case 'scoop': return { angle: Math.PI - hand * 0.16, penalty: zone === 'short' ? 0.18 : 0 }
+    default: return { angle, penalty: 0 }
+  }
+}
+
+// Both the live guide and the final stroke use this same contact envelope.
+export function contactModel(ball, shot, level) {
   const { at } = ball
-  const timing = shot ? shot.t - 0.915 : 1
+  const timing = shot ? shot.t - idealContact : 1
   const loft = shot?.type === 1,
     block = shot?.type === 2
   const foot = shot?.foot || 'auto'
@@ -581,26 +602,43 @@ export function resolve(ball, shot, level) {
   const reach = Math.max(0, Math.abs(at[0] - creaseOffset) - (shot?.advance ? 0.53 : 0.34)) * 0.47
   const skill = !ball.batter ? 1 : ball.batter.role === 'bowl' ? 0.83 : ball.batter.star ? 1.12 : 1
   const hand = ball.batter?.hand === 'L' ? -1 : 1
-  const cross = shot && Math.abs(shot.angle) > 1.07
+  const zone = lengthZone(ball.bounce)
+  const fit = strokeFit(shot?.style, zone, shot?.angle || 0, hand)
+  const cross = shot && Math.abs(fit.angle) > 1.07
   // Cricket 07 front-foot vs back-foot matching reward / penalty
-  const isShort = ball.bounce < 3.9
-  const isFull = ball.bounce > 6.2
+  const isShort = zone === 'short'
+  const isFull = zone === 'full'
   let footBonus = 0
   if (foot === 'front') footBonus = isFull ? 0.08 : isShort ? -0.14 : 0
   if (foot === 'back') footBonus = isShort ? 0.11 : isFull ? -0.12 : 0
-  const mismatch = cross && ball.bounce > 6.8 && !block ? 0.09 : 0
-  const quality = clamp(1 - Math.abs(timing) / (margin * skill) - reach - mismatch + footBonus)
-  const feedback = !shot
-    ? 'Left alone'
-    : quality > 0.84
-      ? 'Perfect'
-      : quality > 0.62
-        ? 'Good'
-        : timing < 0
-          ? 'Early'
-          : 'Late'
+  const mismatch = fit.penalty || (!shot?.style && cross && ball.bounce > 6.8 && !block ? 0.09 : 0)
+  // Playing across the line costs precision, especially away from the body.
+  const side = Math.sin(fit.angle)
+  const across = Math.max(0, -side * (at[0] - creaseOffset))
+  const alignment = clamp(1 - 0.48 * across - 0.18 * mismatch + footBonus, 0.54, 1.1)
+  const tolerance = margin * skill * (block ? 1 : alignment)
+  const peak = 1 - reach - mismatch + footBonus
+  const stranded = Math.abs(at[0] - creaseOffset) > 0.97
+  const quality = !shot || stranded ? 0 : clamp(peak - Math.abs(timing) / tolerance)
+  const penalty = Math.abs(timing) / tolerance
+  const grade = quality > 0.84 ? 'Perfect' : quality > 0.62 ? 'Good' : timing < 0 ? 'Early' : 'Late'
+  let feedback = grade
+  if (!shot) feedback = 'Left alone'
+  else if (stranded || (reach >= 0.08 && reach >= penalty && reach >= -footBonus && reach >= mismatch)) feedback = 'Reaching'
+  else if (footBonus < 0 && -footBonus >= penalty) feedback = isShort ? 'Try back foot' : 'Try front foot'
+  else if (mismatch > 0 && mismatch >= penalty) feedback = fit.penalty
+    ? shot.style === 'uppercut' ? 'Needs a short ball' : 'Needs a fuller ball'
+    : 'Play straighter'
+  return {
+    timing, loft, block, foot, hand, cross, isShort, isFull, quality, feedback, grade,
+    goodWindow: stranded ? 0 : Math.max(0, peak - 0.62) * tolerance,
+    perfectWindow: stranded ? 0 : Math.max(0, peak - 0.84) * tolerance,
+  }
+}
 
-  // Hawk-Eye tracking snapshot attached to dismissals/misses for replay overlay
+export function resolve(ball, shot, level) {
+  const { at } = ball
+  const { timing, loft, block, foot, hand, cross, isShort, isFull, quality, feedback, grade } = contactModel(ball, shot, level)
   const hawkEye = {
     pitchX: ball.x,
     pitchZ: ball.bounce,
@@ -612,7 +650,7 @@ export function resolve(ball, shot, level) {
     hitting: ball.onTarget,
   }
 
-  if (!quality || Math.abs(at[0]) > 0.97) {
+  if (!quality) {
     const wide = Math.abs(at[0]) > 0.94 && !ball.noBall
     const played = !!shot
     let out = ''
@@ -625,12 +663,12 @@ export function resolve(ball, shot, level) {
         out = 'Stumped'
       }
     }
-    // Ball past keeper (byes!) when steep bouncer, skidding low ball, or wide down the channel beats the gloves
-    const pastKeeper =
-      !out &&
-      !wide &&
-      !ball.noBall &&
-      (ball.byes || Math.abs(at[0]) > 0.62 || at[1] > 1.32 || (at[1] < 0.14 && ball.bounce > 6.8))
+    // Assess the take at glove depth. A steep bounce at the striker can
+    // still fall comfortably into the keeper's reach.
+    const gloves = ball.point(13.65)
+    const difficult = Math.abs(at[0]) > 0.62 || at[1] > 1.32 || (at[1] < 0.14 && ball.bounce > 6.8)
+    const beaten = Math.abs(gloves[0]) > 1.92 || gloves[1] > 2.6
+    const pastKeeper = !out && !wide && !ball.noBall && (ball.byes || (difficult && beaten))
     if (pastKeeper) {
       const byeDist = radius - strikerZ
       const byeSpeed = clamp((ball.speed || 120) * 0.155, 14, 21)
@@ -638,16 +676,21 @@ export function resolve(ball, shot, level) {
       const stopDist = isFourByes ? byeDist : Math.min(byeDist - 8, 26 + Math.random() * 14)
       const pickup = stopDist / byeSpeed
       const throwTime = isFourByes ? 0 : stopDist / 27
-      const duration = isFourByes ? pickup : pickup + 0.35 + throwTime
+      const gather = gatherSeconds(true)
+      const duration = isFourByes ? pickup : pickup + gather + throwTime
       const endTime = isFourByes ? pickup + 1.4 : duration
       const dx = clamp(at[0] * 1.15, -0.85, 0.85)
       return {
         wide: false,
         byes: true,
+        angle: Math.PI,
+        fielder: isFourByes ? -1 : field.slice(1, 10).reduce((best, pt, i) =>
+          Math.hypot(pt[0] - dx, pt[1] - strikerZ - stopDist) <
+          Math.hypot(field[best][0] - dx, field[best][1] - strikerZ - stopDist) ? i + 1 : best, 1),
         noBall: false,
         runs: isFourByes ? 4 : Math.max(1, Math.min(3, Math.floor((pickup + throwTime) / 2.6))),
         out: '',
-        feedback,
+        feedback, grade: shot ? grade : '', contact: 'miss',
         miss: true,
         hawkEye,
         duration,
@@ -657,13 +700,14 @@ export function resolve(ball, shot, level) {
         endTime,
         position: (t) => {
           if (!isFourByes && t > pickup) {
-            const f = clamp((t - pickup - 0.35) / Math.max(0.1, throwTime))
+            const f = clamp((t - pickup - gather) / Math.max(0.1, throwTime))
             const endZ = strikerZ + stopDist
-            return [dx * (1 - f), 0.12 + 3.8 * throwTime * throwTime * 0.25 * f * (1 - f), endZ + (10 - endZ) * f]
+            const rise = clamp((t - pickup) / gather)
+            return [dx * (1 - f), 0.04 + rise * (1.38 - 0.62 * f) + 4.905 * throwTime ** 2 * f * (1 - f), endZ + (10 - endZ) * f]
           }
           const d = Math.min(radius + 24 - strikerZ, t * byeSpeed)
           const y = Math.max(0.04, at[1] * Math.max(0, 1 - t * 1.4) + 0.04)
-          return [dx * (1 + t * 0.35), y, strikerZ + d]
+          return [dx, y, strikerZ + d]
         },
       }
     }
@@ -677,9 +721,10 @@ export function resolve(ball, shot, level) {
       noBall: !!ball.noBall,
       runs: 0,
       out,
-      feedback,
+      feedback, grade: shot ? grade : '', contact: 'miss',
       miss: true,
       hawkEye,
+      keeperTime: out === 'Bowled' ? undefined : (13.65 - strikerZ) / postSpeed,
       duration: Math.max(0.75, reachKeeperT + 0.35),
       extended: true,
       endTime: out === 'Bowled' ? Math.max(0.95, reachKeeperT + 0.4) : rollOutEnd,
@@ -697,7 +742,7 @@ export function resolve(ball, shot, level) {
 
   // Tiered real bat-ball collision physics: sweet spot, mistime, top-edge skier, outside edge, PLUS T20 creative shots!
   const style = shot?.style || ''
-  let angle = shot.angle + hand * timing * 1.45 + at[0] * 0.08
+  let angle = shot.angle + hand * timing * (1.1 + (1 - quality) * 1.12) + at[0] * 0.08
   let edged = false
   let topEdge = false
   let sliceSpin = 0
@@ -718,10 +763,19 @@ export function resolve(ball, shot, level) {
     sliceSpin = -1.7
   }
 
-  if (quality < 0.16 && !block) {
+  // A glancing contact is more likely with an attacking bat and poor timing.
+  // Use stroke and delivery variables for a stable roll across clients/replays.
+  const edgeRisk = block || grade === 'Perfect' ? 0 : (1 - quality) ** 2 * (loft || cross ? 0.62 : 0.38)
+  const sample = Math.sin((shot.t * 73 + ball.x * 37 + ball.bounce + shot.angle) * 119) * 43758.5453
+  const nick = sample - Math.floor(sample) < edgeRisk
+  if ((quality < 0.16 || (nick && quality < 0.35)) && !block) {
     angle = Math.sign(angle || 1) * (2.02 + Math.random() * 0.78)
     edged = true
     sliceSpin = Math.sign(angle) * 2.2
+  } else if (nick) {
+    edged = true
+    angle += Math.sign(angle || hand) * (0.34 + 0.36 * (1 - quality))
+    sliceSpin = Math.sign(angle) * 1.35
   } else if (quality < 0.3 && (loft || cross) && !block && !style) {
     topEdge = true
     angle += (Math.random() - 0.5) * 0.45
@@ -775,7 +829,8 @@ export function resolve(ball, shot, level) {
         : loft || style === 'helicopter' || style === 'scoop' || style === 'uppercut'
           ? 14 + quality * 23 + power
           : 11.5 + quality * 24.5 + power
-  const speed = clamp(rawSpeed, 4.5, 44)
+  const gradeScale = block ? 1 : grade === 'Perfect' ? 1.035 : grade === 'Good' ? 1 : 0.93
+  const speed = clamp(rawSpeed * gradeScale, 4.5, 44)
   // Backspin on crisp lofted drives adds realistic hang time & carry
   const flightSpin = sliceSpin || (loft && quality > 0.68 ? -1.4 : 0)
 
@@ -839,6 +894,8 @@ export function resolve(ball, shot, level) {
   if (ball.noBall && traced.out && traced.out !== 'Run out') traced.out = ''
   return {
     ...traced,
+    grade, edgeRisk,
+    contact: topEdge || (edged && quality >= 0.35) ? 'thick' : edged ? 'edge' : 'middle',
     exitSpeed: Math.round(speed * 3.6),
     noBall: !!ball.noBall,
     edged,
@@ -988,7 +1045,8 @@ export function trace(at, angle, elevation, speed, spinRate = 0, surface = 'norm
   const throwing = fielder >= 0 && !out && throwDist > 5
   const throwSpd = clamp(25 + throwDist * 0.14, 26, 33)
   const throwTime = throwing ? throwDist / throwSpd : 0
-  const baseDuration = throwing ? pickup + 0.32 + throwTime : pickup
+  const gather = gatherSeconds()
+  const baseDuration = throwing ? pickup + gather + throwTime : pickup
 
   // Realistic Overthrow! Wild throw sails past the keeper/stumps allowing extra runs (or +4 overthrow boundary!)
   const overthrow =
@@ -1015,8 +1073,8 @@ export function trace(at, angle, elevation, speed, spinRate = 0, surface = 'norm
       return [ox, oy, oz]
     }
     if (throwing && t > pickup) {
-      const f = clamp((t - pickup - 0.32) / throwTime),
-        rise = clamp((t - pickup) / 0.32)
+      const f = clamp((t - pickup - gather) / throwTime),
+        rise = clamp((t - pickup) / gather)
       return [
         x * (1 - f),
         end[1] * (1 - rise) + rise * (1.42 - 0.62 * f) + 4.905 * throwTime * throwTime * f * (1 - f),
@@ -1050,17 +1108,74 @@ export function trace(at, angle, elevation, speed, spinRate = 0, surface = 'norm
   }
 }
 
-export function computerShot(ball, error, level, repeat, required) {
+// Leave enough real time to play a reflex catch at short leg. Only the
+// presentation clock stretches. Physics, pickups and runner times stay intact.
+export function catchWindow(pickup, elapsed) {
+  const start = Math.max(0, pickup - 1.15)
+  const progress = clamp((elapsed - start) / Math.max(0.001, pickup - start))
+  const expired = elapsed >= pickup + 0.08
+  return { open: elapsed >= start && !expired, sweet: progress >= 0.56 && !expired, expired, progress }
+}
+
+export function decisionTime(result) {
+  if (result.out === 'Bowled') return 0.08
+  if (result.out === 'Stumped' || result.out === 'Lbw' || result.wide) return 0.28
+  return result.duration
+}
+
+export function computerDelivery(pace, hand, ballsLeft, required, random = Math.random) {
+  const pressure = ballsLeft <= 12 || required > 10
+  const plan = !pace ? [0, 0, 0, 1, 1, 2, 3, 4, 5, 6, 7]
+    : pressure ? [4, 4, 3, 6, 0, 2, 7, 1, 5] : [0, 0, 1, 2, 2, 3, 4, 5, 6, 7]
+  const mode = plan[Math.floor(random() * plan.length)]
+  const length = pace && mode === 4 ? 7.7 + random() * 0.63
+    : pace && mode === 5 ? 1.4 + random() * 0.7
+    : pace && [1, 2, 7].includes(mode) ? 5.35 + random() * 2.2
+    : (pace ? 3.2 : 4.1) + random() * 3.45
+  // Leave room for the ball to move back in, or tempt a drive outside off.
+  const channel = pace && [4, 7].includes(mode) ? 0.04 : mode === 2 ? 0.09 : 0.16
+  const line = hand * (channel + (random() - 0.5) * 0.52)
+  return { line, length, mode, side: line > 0 ? -1 : 1 }
+}
+
+// Approximate a batter scanning the gaps, without predicting the simulated outcome.
+export function gapScore(angle, positions = field) {
+  const dx = Math.sin(angle), dz = -Math.cos(angle)
+  let space = 1
+  for (const [x, z] of positions) {
+    const along = x * dx + (z - strikerZ) * dz
+    if (along < 2) continue
+    const lateral = Math.abs(x * dz - (z - strikerZ) * dx)
+    space = Math.min(space, lateral / (2.4 + along * 0.18))
+  }
+  return space
+}
+
+export function computerShot(ball, error, level, repeat, required, context = {}) {
   const danger = (ball.spin ? 0.013 : 0) + Math.max(0, 0.35 - Math.abs(error)) * 0.085
   const spread =
     ([0.251, 0.191, 0.166][level] + danger - Math.min(0.08, repeat * 0.022) - Math.abs(error) * 0.065) *
     (1.24 - 0.48 * clamp(ball.conf ?? 0.4, 0.15, 1))
-  const risk = clamp(0.32 + required * 0.021, 0.3, 0.75)
-  const foot = ball.bounce < 3.9 ? 'back' : 'front'
+  const { wickets = 0, ballsLeft = 60, random = Math.random } = context
+  const urgency = clamp((required - 5) / 10)
+  const risk = ball.freeHit || ball.noBall ? 0.88
+    : clamp(0.24 + urgency * 0.48 + (ballsLeft <= 6 ? 0.17 : 0) - (ballsLeft > 12 ? wickets * 0.021 : 0), 0.12, 0.89)
+  const foot = lengthZone(ball.bounce) === 'short' ? 'back' : 'front'
+  const preferred = clamp(ball.at[0] * 1.55, -1, 1)
+  let angle = 0, best = -Infinity
+  for (let i = 0; i < 3 + level; i++) {
+    const aim = (random() - 0.5) * 3.55
+    const fit = foot === 'back' ? Math.abs(aim) * 0.17 : -Math.abs(aim) * 0.12
+    const score = gapScore(aim) * 0.6 + fit - Math.abs(aim - preferred) * 0.28 + random() * 0.45
+    if (score > best) {
+      best = score
+      angle = aim
+    }
+  }
   return {
-    t: 0.915 + (Math.random() * 2 - 1) * spread,
-    angle: (Math.random() - 0.5) * 3.55,
-    type: Math.random() < risk ? 1 : 0,
+    t: idealContact + (random() * 2 - 1) * spread,
+    angle,
+    type: random() < risk ? 1 : 0,
     foot,
   }
 }

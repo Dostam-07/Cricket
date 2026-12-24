@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { dress } from './rig.js'
 import { shirtFront } from './shirt.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { clamp } from './cricket.js'
@@ -99,7 +100,7 @@ export class Player {
       ),
     )
     this.body.scale.z = 0.705
-    if (!ump && !team.whites) this.body.add(shirtFront(team, mirror))
+    if (!ump && !team.whites && team.shirt) this.body.add(shirtFront(team, mirror))
     if (!ump) {
       this.tag = label(team, team.players[index], index * 6 + 7)
       this.tag.position.z = 0.253
@@ -209,6 +210,7 @@ export class Player {
           b(0xbd402b, 0, -0.608, 0, 0.114, 0.012, 0.062)
         }, 'bat'),
       )
+    if (!ump) dress(this, [leg,shirt,trim,skin])
   }
 
   pose({
@@ -217,6 +219,9 @@ export class Player {
     bowl = -1,
     pace = 1,
     swing = -1,
+    clip = 'stance',
+    clipTime = 0,
+    stride = null,
     angle = 0,
     type = 0,
     style = '',
@@ -225,6 +230,9 @@ export class Player {
     height = 0.48,
     load = 0,
     catchY = -1,
+    throwAge = -1,
+    plant = 0,
+    strikeZ = -0.45,
     dive = 0,
     celebrate = 0,
     celeb = '',
@@ -236,10 +244,17 @@ export class Player {
       ump = this.role === 'ump'
     const cMode = celeb || (celebrate === 1 ? 'jump' : celebrate === 2 ? 'batraise' : celebrate === 3 ? 'clap' : '')
     const cTime = time + celebPhase
-    const step = Math.sin(cTime * 13),
+    const step = stride == null ? Math.sin(cTime * 13) : Math.cos(stride),
+      lift = stride == null ? Math.cos(cTime * 13) : -Math.sin(stride),
       move = run > 0,
       stance = bat && !move,
       crouch = move || cMode ? 0 : keep ? 0.44 : stance ? 0.128 - 0.042 * load : ump ? 0 : 0.077
+    const motion = bat && this.rig?.sample(stance && !cMode ? clip : 'stance', clipTime, time)
+    if (motion && stance && !cMode && clip !== 'stance') {
+      load = motion.x
+      // Every clip has an exact contact constraint, even mid-crossfade.
+      if (swing > 0 && swing !== 0.5) swing = motion.y
+    }
     const a = clamp(swing),
       impact = Math.sin(a * Math.PI),
       bend = catchY < 0 || cMode ? 0 : clamp(1.05 - catchY) * 0.36
@@ -300,7 +315,7 @@ export class Player {
       0.95 -
         crouch +
         (bowl >= 0 ? (pace ? 0.175 : 0.085) * Math.exp(-(((bowl - 0.34) * 6) ** 2)) : 0) +
-        run * 0.066 * Math.sin(cTime * 26) -
+        run * 0.066 * (stride == null ? Math.sin(cTime * 26) : -Math.cos(2 * stride)) -
         bend -
         dive * 0.58 +
         cJump -
@@ -335,7 +350,7 @@ export class Player {
 
     let grip, dir
     if (bat) {
-      const strike = V(reach, clamp(height + 0.47, 0.62, 1.42), isBack ? -0.26 : -0.45)
+      const strike = V(reach, clamp(height + 0.47, 0.62, 1.42), strikeZ)
       const rest = V(0.375 + load * 0.128, 0.733 + load * (isBack ? 0.42 : 0.32) + 0.012 * Math.sin(time * 3), -0.073),
         finish = V(
           -0.42 + 0.3 * Math.sin(angle),
@@ -384,6 +399,7 @@ export class Player {
       }
       if (!move && !cMode && a > 0.5 && type !== 2 && style) {
         const f = (a - 0.5) * 2
+        const baseGrip = grip, baseDir = dir
         if (style === 'scoop') {
           grip = V(0.05, 0.85 + f * 0.45, -0.18 + f * 0.35)
           dir = V(0.08, 0.35 + f * 0.82, 0.72).normalize()
@@ -398,6 +414,10 @@ export class Player {
           grip = V(0.32 + f * 0.14, 1.25 + f * 0.32, -0.12 + f * 0.25)
           dir = V(0.65, 0.68, 0.32).normalize()
         }
+        // Preserve the contact constraint as the wrists open into the finish.
+        const blend = clamp(f / 0.44)
+        grip = baseGrip.lerp(grip, blend)
+        dir = baseDir.lerp(dir, blend).normalize()
       } else if (!move && !cMode && a > 0.5 && type !== 2 && Math.abs(angle) > 1.12) {
         const f = (a - 0.5) * 2
         dir = V(
@@ -407,6 +427,7 @@ export class Player {
         ).normalize()
       }
       this.bat.quaternion.setFromUnitVectors(up, dir.clone().normalize().negate())
+      if (motion && !move && !cMode) this.bat.rotateY(motion.z)
       this.bat.position.copy(grip).addScaledVector(dir, 0.125)
     }
 
@@ -415,7 +436,7 @@ export class Player {
         l = this.limbs[i]
       let footPos = V(
         s * (stance ? 0.16 : move ? 0.108 : ump ? 0.154 : cMode === 'roar' ? 0.24 : 0.22),
-        0.073 + (cJump > 0 ? cJump * 0.82 : 0) + run * 0.29 * Math.max(0, -s * Math.cos(cTime * 13)),
+        0.073 + (cJump > 0 ? cJump * 0.82 : 0) + run * 0.29 * Math.max(0, -s * lift),
         s * (stance ? 0.26 : cMode === 'kneeslide' ? 0.28 : run * step * 0.44),
       )
       if (dive > 0) {
@@ -431,7 +452,7 @@ export class Player {
       }
       if (stance && !cMode) footPos.x += (reach - 0.32) * load * (s < 0 ? 0.56 : 0.29)
       if (stance && !cMode && s < 0) {
-        footPos.z -= impact * (isBack ? -0.14 : 0.28)
+        footPos.z -= Math.max(plant, impact) * (isBack ? -0.14 : 0.28)
         footPos.x += 0.09 * impact
       }
       const top = V(hip.x + s * 0.096, hip.y, s * (stance ? 0.081 : 0))
@@ -492,6 +513,15 @@ export class Player {
         hand = V(s * 0.095, 0.137, -0.56)
       } else if (bat) {
         hand = grip.clone().addScaledVector(dir, s * 0.068)
+      } else if (throwAge >= 0 && throwAge < 0.64) {
+        // Gather, release at the same instant as the simulated throw, then follow through.
+        const gather = clamp(throwAge / 0.2)
+        const release = clamp((throwAge - 0.2) / 0.12)
+        const follow = clamp((throwAge - 0.32) / 0.32)
+        hand = V(s * 0.07, 0.26, -0.36)
+          .lerp(s > 0 ? V(0.42, 1.75, 0.32) : V(-0.24, 1.31, -0.5), gather)
+          .lerp(s > 0 ? V(0.19, 1.42, -0.61) : V(-0.3, 0.98, 0.09), release)
+          .lerp(V(s * 0.28, 0.78, -0.14), follow)
       } else if (catchY >= 0) {
         hand = V(s * 0.067, clamp(catchY, 0.18, 2.02), -0.36)
       } else if (bowl >= 0) {
@@ -503,7 +533,7 @@ export class Player {
 
       let elbow = hand.clone().lerp(shoulder, 0.49)
       if (bowl >= 0 && !cMode && s < 0) elbow.add(V(-0.12, 0.03, 0.15))
-      if (move && !bat && bowl < 0 && dive <= 0 && !cMode) {
+      if (move && !bat && bowl < 0 && catchY < 0 && dive <= 0 && !cMode) {
         const drive = step * s * run
         hand = shoulder.clone().add(V(s * 0.02, -0.28 + 0.31 * drive, -0.22 - 0.4 * drive))
         elbow = shoulder.clone().add(V(s * 0.056, -0.26, 0.09 - 0.2 * drive))
@@ -515,5 +545,6 @@ export class Player {
       segment(l.arm, hand, elbow)
       l.hand.position.copy(hand)
     }
+    this.rig?.sync()
   }
 }

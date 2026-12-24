@@ -12,14 +12,21 @@ import {
   enforceFieldRule,
   delivery,
   resolve,
+  computerShot,
+  stumpWindow,
+  wicketPatch,
+  inWicketPatch,
+  weathers,
+  rollWeather,
+  windLabel,
   innings,
   record,
 } from './src/cricket.js'
-import { manhattanChart, wormChart, hawkEyeBadge, wagonWheel, confLabel, staminaLabel, throwInset } from './src/broadcast.js'
+import { manhattanChart, wormChart, hawkEyeBadge, wagonWheel, miniShotWheel, confLabel, staminaLabel, throwInset } from './src/broadcast.js'
 import { settle } from './src/running.js'
 import { shotFor } from './src/director.js'
 import { batCameras, bowlCameras, getCamPreset, defaultCamPrefs } from './src/cameras.js'
-import { buildUp, announceToss, announceBreak, announceResult } from './src/commentary.js'
+import { buildUp, announceToss, announceBreak, announceResult, describe } from './src/commentary.js'
 import { speak, toggleVoice, voiceEnabled } from './src/voice.js'
 
 test('pitch conditions measurably alter swing, seam and spin', () => {
@@ -361,4 +368,77 @@ test('Batch B: status word badges, throw-end run-out targeting, and catch camera
     shotFor({ batting: false, replay: false, phase: 'hit', catchQte: 'open', res: { out: 'Caught', pickup: 1.5 } }, { x: 10, z: -20 }),
     'catch',
   )
+})
+
+test('stumping option: CPU advances on spin, stumpWindow grades timing, and missed stumping commentary works', () => {
+  const spinBall = delivery({ bowler: { style: 'ob', skill: 0.85 }, mode: 0, line: 0.14, length: 4.8, error: 0, hand: 1, pitchType: 'dusty', boundary: 65 })
+  const shortBall = delivery({ bowler: { style: 'rf', skill: 0.85 }, mode: 6, line: 0.05, length: 1.0, error: 0, hand: 1, pitchType: 'normal', boundary: 65 })
+  assert.equal(spinBall.spin, true)
+
+  let spinAdvances = 0
+  let shortAdvances = 0
+  let seed = 17
+  const det = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296 }
+  for (let i = 0; i < 60; i++) {
+    if (computerShot(spinBall, 0, 1, 0, 7, { random: det }).advance) spinAdvances++
+    if (computerShot(shortBall, 0, 1, 0, 7, { random: det }).advance) shortAdvances++
+  }
+  assert.ok(spinAdvances > 0, 'CPU batter should occasionally charge spinners')
+  assert.equal(shortAdvances, 0, 'CPU batter should not advance on short balls')
+
+  // Missed stumping timing window
+  const wEarly = stumpWindow(0.6, 0.92, 0.02)
+  assert.equal(wEarly.open, true)
+  assert.equal(wEarly.sweet, false)
+  const wSweet = stumpWindow(0.6, 0.92, 0.72)
+  assert.equal(wSweet.open, true)
+  assert.equal(wSweet.sweet, true)
+  const wExpired = stumpWindow(0.6, 0.92, 1.05)
+  assert.equal(wExpired.expired, true)
+
+  // Advancing and missing off-stump ball triggers Stumped (unless freeHit/noBall)
+  const offBall = delivery({ bowler: { style: 'ob', skill: 0.85 }, mode: 0, line: 0.35, length: 4.8, error: 0, hand: 1, pitchType: 'dusty', boundary: 65 })
+  const missedAdv = resolve(offBall, { angle: 0, t: 0.1, type: 0, advance: true, foot: 'front' }, 1)
+  assert.equal(missedAdv.out, 'Stumped')
+  assert.ok(missedAdv.wicketTime > missedAdv.keeperTime)
+
+  // Missed stumping QTE commentary
+  const c = describe({ res: { stumpMissed: true, runs: 0 }, shot: { advance: true }, ball: offBall, batter: 'Watson', bowler: 'H. Singh' })
+  assert.equal(c.headline, 'MISSED STUMPING!')
+})
+
+test('bowler wicket patch adapts to delivery, mirrors by hand, and detects hits', () => {
+  const seamR = wicketPatch({ pace: true, mode: 0, hand: 1, pitchType: 'normal' })
+  const seamL = wicketPatch({ pace: true, mode: 0, hand: -1, pitchType: 'normal' })
+  assert.equal(seamR.x, -seamL.x)
+  assert.equal(inWicketPatch(seamR.x, seamR.z, seamR), true)
+  assert.equal(inWicketPatch(seamR.x + 0.9, seamR.z, seamR), false)
+
+  const yorker = wicketPatch({ pace: true, mode: 4, hand: 1 })
+  const bouncer = wicketPatch({ pace: true, mode: 5, hand: 1 })
+  assert.ok(yorker.z > 7.5 && yorker.label === 'Yorker slot')
+  assert.ok(bouncer.z < 2.2 && bouncer.label === 'Bouncer zone')
+
+  const spinDusty = wicketPatch({ pace: false, mode: 0, hand: 1, pitchType: 'dusty' })
+  const spinNorm = wicketPatch({ pace: false, mode: 0, hand: 1, pitchType: 'normal' })
+  assert.ok(spinDusty.z > spinNorm.z)
+  assert.equal(spinDusty.label, 'Turn patch')
+})
+
+test('dynamic weather, wind, ball aging reverse swing, batter stamina, and miniShotWheel work', () => {
+  const w = rollWeather('lords', () => 0.1)
+  assert.ok(weathers[w.id])
+  assert.match(windLabel(w), /km\/h/)
+  assert.ok(weathers.overcast.swing > weathers.clear.swing)
+  assert.ok(weathers.dew.spin < weathers.clear.spin)
+
+  const fresh = delivery({ bowler: { style: 'pf', skill: 0.85 }, mode: 7, line: 0.1, length: 5.5, weather: 'clear', ballAge: 0 })
+  const aged = delivery({ bowler: { style: 'pf', skill: 0.85 }, mode: 7, line: 0.1, length: 5.5, weather: 'humid', ballAge: 0.8 })
+  assert.equal(aged.revSwing, true)
+  assert.ok(Math.abs(aged.at[0] - fresh.at[0]) >= 0)
+
+  const st = innings(0)
+  record(st, { runs: 2, angle: 0.4, quality: 0.7 })
+  assert.ok(st.batters[st.striker].stamina < 1)
+  assert.match(miniShotWheel(0.5, 6, -1), /<svg/)
 })

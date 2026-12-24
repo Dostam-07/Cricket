@@ -1,4 +1,4 @@
-import { DeliveryTape, shotFor } from './src/director.js'
+import { DeliveryTape, shotFor, chaseMotion, reviewProgress } from './src/director.js'
 import { Object3D } from 'three'
 import { readFileSync } from 'node:fs'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -105,6 +105,45 @@ test('a missed shot on target can be lbw, and charging down the pitch can be stu
   // pitched outside leg is not lbw
   const legSide = delivery({ mode: 0, line: -0.6, length: 3 })
   assert.notEqual(resolve(legSide, mistimed, 0).out, 'Lbw')
+})
+
+test('LBW drops off the pad without going through to the keeper or the stumps', () => {
+  for (const hand of ['L','R']) {
+    const d = delivery({mode:0, line:0, length:7, batter:{hand}})
+    const shot = { t:0.1, angle:0, type:0 }
+    const r = resolve(d, shot, 1)
+    assert.equal(r.out, 'Lbw')
+    assert.equal(r.contact, 'pad')
+    assert.equal(r.keeperTime, undefined)
+    assert.equal(r.runs, 0)
+    assert.equal(r.hawkEye.hitting, true)
+    assert.deepEqual(r.position(0), d.at)
+    let z = d.at[2]
+    for (let i=1; i<=150; i++) {
+      const p = r.position(i/60)
+      assert.ok(p.every(Number.isFinite) && p[1]>=0.04 && p[2]<=z)
+      z = p[2]
+    }
+    assert.ok(z < d.at[2])
+    assert.equal(r.position(r.duration)[1], 0.04)
+    assert.deepEqual(r.position(10), r.position(r.duration))
+    assert.equal(reviewProgress(0), 0)
+    assert.equal(reviewProgress(0.5), 1)
+    assert.equal(resolve({...d,freeHit:true},shot,1).out, '')
+    assert.equal(resolve({...d,noBall:true},shot,1).out, '')
+    const beaten = resolve({...d,onTarget:false}, shot, 1)
+    assert.ok(beaten.position(beaten.keeperTime)[2] > 13)
+  }
+})
+
+test('the main and supporting fielders stop on pickup or at their support position', () => {
+  for (const primary of [true,false]) {
+    assert.equal(chaseMotion(0.5, 2, 18, primary).running, true)
+    assert.equal(chaseMotion(2, 2, 18, primary).running, false)
+    assert.deepEqual(chaseMotion(6, 2, 18, primary), chaseMotion(2, 2, 18, primary))
+  }
+  assert.equal(chaseMotion(0.8, 2, 3, false).running, false)
+  assert.equal(chaseMotion(0.5, 2, 0, true).running, false)
 })
 
 test('CPU-vs-CPU tournament simulation produces a winner and valid scores', async () => {

@@ -51,27 +51,59 @@ See the [audit, implementation priorities and reference notes](docs/match-feel.m
 
 ## Gameplay Previews
 
+### 8 Iconic World Cricket Stadium Replicas
+Select from **Lord's**, **MCG**, **Narendra Modi Stadium**, **Eden Gardens**, **Wankhede**, **SCG**, **Newlands**, and **Chinnaswamy** via the visual **Select Stadium** modal — each built with its own bespoke 3D landmarks, roof silhouette, floodlight style, boundary dimensions, and default pitch surface.
+
+![8 Iconic Stadium Replicas](docs/media/stadiums.gif)
+
+| Visual Stadium Selector (4x2 Grid) | Lord's Media Centre Pod | Newlands Table Mountain |
+| :---: | :---: | :---: |
+| ![Select Stadium Modal](docs/media/stadium-picker.jpg) | ![Lords Cricket Ground](docs/media/stadium-lords.jpg) | ![Newlands Table Mountain](docs/media/stadium-newlands.jpg) |
+
+### Live 3D Captains Coin Toss
+Both team captains and the match referee meet on the center pitch in full stadium view (`3 / 3 · LIVE AT THE TOSS`). Call **Heads** or **Tails** to watch the stamped golden coin flip high into the sky, land on the winning face, and trigger the referee signal and captain reaction before choosing **Bat first** or **Bowl first**.
+
+![Live 3D Captains Coin Toss](docs/media/toss.gif)
+
 ### 3D Wicket Celebration Huddle (No Confetti Spam)
-Teammates sprint inward from across the ground to form a lively celebratory circle (`airplane` run, `roar`, `highfive`, staggered `jump`), the umpire raises the finger, and the dismissed batter trudges off toward the pavilion.
+Updated **Batch A** broadcast visuals (olive/sage mowed turf, cracked pitch, red-striped stumps, and **bare-headed bowler with natural hair** while fielders wear caps and umpires wear sun hats). Teammates sprint inward to form a lively 3D huddle, the umpire raises the finger, and the dismissed batter walks off.
 
 ![Wicket Celebration Huddle](docs/media/wicket-celebration.gif)
 
-### Batting - Lofted Straight Drive for SIX
-Late-swing aerodynamic delivery, timing meter, glowing ball trail, exit speed & shot distance readout, and umpire raising both arms for six.
+### Batting - Aligned 1:1 Arcs, Lofted SIX & Post-Swing Feedback
+Aligned ground hitting arc and top-right radar cone, Batch A turf and clean ball trail, crisp lofted **SIX**, post-swing timing needle linger, and 3D celebration without confetti.
 
 ![Batting Six Gameplay](docs/media/batting-six.gif)
 
-### Bowling - 8-Delivery Arsenal, Release Meter & Contact
-Pick your delivery (`1`-`8`), Over or Around the wicket (`O`), aim with the color-coded cursor, release in the green, and defend your field.
+### Bowling - Single Curved Release Arc & Bare-Headed Run-Up
+One curved in-world bowling release arc (`#bowl-arc`, no duplicate horizontal bar) with three aligned stride ticks (`J`/`Space`) that light lime on tap, a `RELEASE · S` apex lock badge, and a cap-free bowler run-up with live PiP inset.
 
 ![Bowling Action Gameplay](docs/media/bowling-action.gif)
 
-### Whites (Red Ball) - Square Stroke & Running Between the Wickets
-Switch to **Whites** on the home screen for traditional kits and a red leather ball with live run calling.
+### End-of-Over TV Recap Card
+Finishing the 6th legal delivery transitions straight into the **END OF OVER** broadcast recap card with ball pills, bowler figures, economy rate, and one-click `Bowler (F)` / `Field (G)` / `Next` controls.
+
+![End of Over Recap GIF](docs/media/over-recap.gif)
+
+### Whites (Red Ball) - Cherry-Red Leather, Diving Keeper & Run Calling
+Switch to **Whites** on the home screen for traditional kits, a cherry-red leather ball with gold seam, red-striped stumps, lingering post-swing timing meter, and live running between the wickets (plus manual **Crease Dive** via `Space`/`Shift`).
 
 ![Whites Red Ball Running](docs/media/whites-running.gif)
 
 ## Feature Gallery
+
+### Tier 1 Combo: Crease Dive, Curved Bowling Arc & End-of-Over Recap
+| Stadium Flyover, Weather & Wind HUD | Boundary Broadcast Card + Mini Shot Wheel |
+| :---: | :---: |
+| ![Stadium Flyover and Weather](docs/media/flyover-weather.jpg) | ![Boundary Mini Shot Wheel](docs/media/boundary-wheel.jpg) |
+
+| Bowler-Only Wicket Patch (Pitch Target) | Golden Highlight on Curved Release Arc |
+| :---: | :---: |
+| ![Wicket Patch Aiming](docs/media/wicket-patch.jpg) | ![Curved Arc Wicket Patch](docs/media/bowl-arc.jpg) |
+
+| Curved In-World Bowling Release Arc | End-of-Over TV Recap Card |
+| :---: | :---: |
+| ![Curved Bowling Arc](docs/media/bowl-arc.jpg) | ![End of Over Recap](docs/media/over-recap.jpg) |
 
 ### Ashes 2009 Broadcast Visuals (Batch A)
 | Olive/Sage Turf, Cracked Pitch & Red Stumps | Whites & Cherry-Red Leather Ball |
@@ -156,6 +188,13 @@ Open the **Multiplayer** tab on the home screen to play **Local 2P (Pass & Play)
 
 ## Key Features
 
+- **Interactive Stumping & Authentic Headgear:**
+  - **Stumping Option (`STUMP!` QTE) ([src/cricket.js](src/cricket.js), [src/main.js](src/main.js), [src/scene.js](src/scene.js), [src/commentary.js](src/commentary.js)):** CPU batters now step out and charge spinners (and occasionally good-length pace under chase pressure, never short balls). Beating a charging batter while bowling triggers a slow-motion **STUMP!** ring (`Click`, `S`, or `Space` in the green) to whip off the bails, tilt the target stumps, hold the batter visibly out of the crease, and launch the automatic Third Umpire replay — or miss/time out for a **MISSED STUMPING!** reprieve.
+  - **Bare-Headed Bowler ([src/actors.js](src/actors.js), [src/scene.js](src/scene.js)):** Active bowlers run in bare-headed with natural dark hair while fielders wear caps, keepers wear helmets, and umpires wear sun hats.
+- **Tier 1 Combo (Dive, Bowling Arc & Over Recap):**
+  - **Manual Crease Dive ([src/running.js](src/running.js), [src/scene.js](src/scene.js)):** Press Space / Shift (or click **Dive**) when approaching the crease on a run to lunge forward at 1.24x speed, extend safe bat-grounding reach, and play a slide dive pose (DIVING!).
+  - **Curved In-World Bowling Release Arc ([src/main.js](src/main.js), [src/polish.css](src/polish.css)):** Semi-circular green-to-lime-to-red SVG gauge positioned beside the bowler/umpire with synchronized rhythm stride ticks and a faded post-release lock tick.
+  - **End-of-Over TV Recap Card ([src/broadcast.js](src/broadcast.js), [src/main.js](src/main.js)):** Broadcast summary card between overs showing runs/wickets, ball pills, bowler figures (O-M-R-W · Econ), and quick **Bowler (F)** / **Field (G)** buttons.
 - **Ashes 2009 Broadcast Visuals (Batch A):**
   - **Natural Olive/Sage Turf & Cracked Pitch ([src/scene.js](src/scene.js)):** Desaturated olive/sage checkerboard mowing stripes with grain bump mapping, dusty cracked pitch corridor, heavier scuffed crease footmarks, and crisp white creases.
   - **Boundary Cushions, Red Stumps & Leather Ball ([src/scene.js](src/scene.js)):** Instanced alternating yellow/navy triangular sponsor cushions (1 draw call), red-striped stumps, cherry-red ball with gold seam in Whites / pearly-white with crimson seam in Colours, toned-down aerodynamic trail, and clean run-up PiP framing clearing the umpire hat.
@@ -165,7 +204,7 @@ Open the **Multiplayer** tab on the home screen to play **Local 2P (Pass & Play)
   - **Low Outfield Catch Camera & Grass Ring ([src/director.js](src/director.js), [src/scene.js](src/scene.js)):** Cuts behind the fielder during #catch-qte with a shrinking red-to-green timing ring on the grass under the ball.
   - **Manual Throw-End Choice ([src/running.js](src/running.js), [src/broadcast.js](src/broadcast.js)):** Press ArrowUp/ArrowDown (or click the throw strip) during fielding throws to highlight and target KP (Keeper) vs BW (Bowler) stumps for run-outs.
   - **Status Word Badges & Condition Cards ([src/broadcast.js](src/broadcast.js), [src/main.js](src/main.js)):** Score bug tags (FEARLESS / CONFIDENT / SETTLED / NERVY and FRESH / STEADY / TIRED) plus an innings-start conditions banner (SUNSET / DAYLIGHT / NIGHT, temperature, surface, DAY 1-5).
-- **Phases 1-5 Engine Architecture (56 Verified Checks):**
+- **Phases 1-5 Engine Architecture (77 Verified Checks):**
   - **Feel & Timing (src/feel.js):** Graded 42-56 ms **hit-stop** + directional camera shake on clean contact (never on edges/misses), **Ashes-style shot & footwork selection** (1-8 choose shot, Q foot, Space times it), live **Early / Good / Perfect / Late** meter synced to contactModel(), and **run-up rhythm bowling** (J stride taps scale release accuracy).
   - **Skinned GLB Characters (src/rig.js, src/assets/player.glb):** THREE.AnimationMixer weighted skeleton with clip cross-fading (crossFadeTo(next, 0.15)) and aligned 3-stage shots (backlift -> swing -> follow-through).
   - **Camera Director & Replay Tape (src/director.js):** Shots for batting, run-up, ball-follow, fielder chase, boundary rope, slow-mo replay (DeliveryTape records & interpolates real transforms), and **LBW Hawk-Eye tracking** with pitch/impact/stumps markers; **TV score bug** shows live **partnership** and **projected score**.
@@ -175,7 +214,7 @@ Open the **Multiplayer** tab on the home screen to play **Local 2P (Pass & Play)
 - **Toss-First Pre-Match Flow** - New matches always proceed through **1 Teams -> 2 Confirm Playing XI -> 3 Coin Toss** (with **Edit XI** round-trip support). The coin toss decides who bats or bowls first.
 - **Interactive New-Player Walkthroughs** - First time batting or bowling in CPU matches launches a step-by-step guide with **Next ->**, **Skip**, and **2 unrecorded live trial balls** so you can dial in timing and line without affecting match stats. Replay either walkthrough anytime from **Pause -> How to play**.
 - **3D Player Celebrations (No Confetti Spam)** - Expressive Cricket 07 player animations including wicket huddle mobbing (`airplane` run, `roar`, `highfive`, `kneeslide`, staggered `jump`), umpire out signals, dismissed batter `walkoff`, **50 / 100 `batraise` salute** with non-striker jogging down to clap/high-five, **six `fistpump`**, and **`disappointed`** bowler reactions.
-- **Creative Shots & Live Crease Shuffling** - Hold **`Z` / `X`** to walk across the crease before release. Aim with the 3D ground cone, **Gold parabolic loft trajectory** (hold `Shift`), **Cyan defensive arc** (hold `W`), and matching radar wedge. Pull off **`Scoop` (`E`)**, **`Helicopter` (`T`)**, **`Reverse Sweep` (`Y`)**, and **`Uppercut` (`U`)**.
+- **Creative Shots & Live Crease Shuffling** - Hold **`Z` / `X`** to walk across the crease before release. Aim with the 3D ground cone, **Gold parabolic loft trajectory** (hold `Shift`), **Cyan defensive arc** (hold `W`), and matching radar wedge (**1:1 Radar & Ground Arc alignment** locked to the active camera perspective in both Broadcast and Batter Close views). Pull off **`Scoop` (`E`)**, **`Helicopter` (`T`)**, **`Reverse Sweep` (`Y`)**, and **`Uppercut` (`U`)**.
 - **8-Delivery Bowling Arsenal & Over/Around the Wicket**
   - **Pace (`1`-`8`):** `Seam`, `Inswing`, `Outswing`, `Slower`, `Yorker`, `Bouncer`, `Knuckle`, `Rev swing`.
   - **Leg-spin / LWS (`1`-`8`):** `Leg break`, `Googly`, `Top spin`, `Flipper`, `Slider`, `Loop`, `Zooter`, `Drift googly`.
@@ -219,7 +258,7 @@ Gamepads using the standard W3C mapping are also supported (left stick/D-pad to 
 npm run build   # Builds multi-file dist/ + standalone Powerplay-International.html
 npm run dev     # Builds and serves dist/ at http://localhost:4173
 npm run mp      # Starts the WebSocket server for Online 1v1 multiplayer
-npm test        # Runs unit tests (56 passing checks)
+npm test        # Runs unit tests (77 passing checks)
 node verify.cjs # Runs deterministic end-to-end match verification in Chrome
 npm run preview # Runs a short real-time Chrome smoke test
 node verify.cjs # One-over match in installed Chrome, including graphics and replay
@@ -260,6 +299,6 @@ node verify.cjs # One-over match in installed Chrome, including graphics and rep
 │   ├── tokens.css               # Unified design token layer
 │   ├── polish.css               # Broadcast UI polish, mode pill rail, Nets panel, walkthrough card
 │   └── template.html / *.css    # Layout shell and broadcast styling
-└── test*.mjs                    # Node unit tests (56 passing checks)
+└── test*.mjs                    # Node unit tests (77 passing checks)
 ```
 #

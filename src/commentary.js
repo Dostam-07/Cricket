@@ -69,6 +69,11 @@ export function describe({ res, shot, ball, batter, bowler, target, needed }) {
     }
   }
 
+  if (res.keeperAppeal) {
+    return res.out
+      ? {headline:'CAUGHT BEHIND!',line:batter + ' is given out caught behind off ' + bowler + '.'}
+      : {headline:'NOT OUT',line:'The keeper takes it, but the appeal is turned down. No run.'}
+  }
   if (res.out === 'Caught') {
     return {
       headline: res.diving ? 'DIVING CATCH!' : 'CAUGHT!',
@@ -107,6 +112,17 @@ export function describe({ res, shot, ball, batter, bowler, target, needed }) {
     }
   }
 
+  if (res.stumpMissed) {
+    return {
+      headline: 'MISSED STUMPING!',
+      line: pick([
+        'Fumbled behind the stumps! ' + batter + ' scrambles back into the crease with a sigh of relief.',
+        'Big reprieve! The keeper could not whip the bails off in time and ' + batter + ' survives.',
+        'A missed stumping chance! ' + batter + ' stepped out and somehow gets away with it.',
+      ]),
+    }
+  }
+
   if (res.out === 'Run out') {
     return {
       headline: 'RUN OUT!',
@@ -133,6 +149,9 @@ export function describe({ res, shot, ball, batter, bowler, target, needed }) {
     }
   }
 
+  if (res.contact === 'pad') {
+    return { headline:'NOT OUT', line:'Off the pad and down in front. No run.' }
+  }
   if (res.miss) {
     return {
       headline: 'DOT BALL',
@@ -151,11 +170,11 @@ export function describe({ res, shot, ball, batter, bowler, target, needed }) {
       : ' Wild throw — an overthrow allows an extra run!'
     : ''
 
-  if (res.runs >= 4 && res.overthrow) {
+  if (res.overthrowBoundary) {
     return {
       headline: 'OVERTHROW · ' + res.runs + '!',
       line: droppedNote + pick([
-        'Wild throw past the keeper! The ball races away to the boundary — ' + res.runs + ' runs in total!',
+        'The return misses the stumps and reaches the rope! ' + res.runs + ' runs in total.',
         'Chaos in the field! An overthrow gifts the batters ' + res.runs + ' runs.',
       ]),
     }

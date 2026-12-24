@@ -3,6 +3,7 @@ import { dress } from './rig.js'
 import { shirtFront } from './shirt.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { clamp } from './cricket.js'
+import { strikePose } from './physics.js'
 
 const V = (x, y, z) => new T.Vector3(x, y, z),
   up = V(0, 1, 0),
@@ -63,7 +64,7 @@ function label(team, name, num) {
 }
 
 export class Player {
-  constructor(team, index, role, mirror = false) {
+  constructor(team, index, role, mirror = false, isBowler = false) {
     const root = (this.root = new T.Group()),
       add = (m) => {
         root.add(m)
@@ -71,6 +72,7 @@ export class Player {
       }
     this.role = role
     this.mirror = mirror
+    this.isBowler = isBowler
     if (mirror) root.scale.x = -1
     const batter = role === 'bat',
       keeper = role === 'keep',
@@ -140,6 +142,10 @@ export class Player {
               )
               part(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 18, 0.005, 5, false), 0x89919d, 0, 0, 0)
             }
+          } else if (isBowler) {
+            // Bowlers run in bare-headed (no cap/visor flying off during the run-up).
+            egg(0x241d1b, 0, 0.056, 0.012, 0.132, 0.128, 0.13)
+            egg(0x241d1b, 0, 0.088, -0.028, 0.118, 0.072, 0.105)
           } else {
             tube(ump ? white : leg, 0, 0.114, 0, 0.109, 0.139, 0.094)
             egg(
@@ -153,7 +159,7 @@ export class Player {
             )
           }
         },
-        'h' + skin + shirt + guard + (index % 3),
+        'h' + skin + shirt + guard + (isBowler ? 'b' : '') + (index % 3),
       ),
     )
     const pad = team.whites ? white : team.pants
@@ -232,6 +238,7 @@ export class Player {
     catchY = -1,
     throwAge = -1,
     plant = 0,
+    padBlock = 0,
     strikeZ = -0.45,
     dive = 0,
     celebrate = 0,
@@ -308,6 +315,18 @@ export class Player {
       cLean = -0.1
       headPitch = 0.16
       headYaw = Math.sin(cTime * 5.2) * 0.26
+    } else if (cMode === 'coinready') {
+      cLean = 0.02
+      headPitch = 0.08
+    } else if (cMode === 'coinflick' || cMode === 'coinwatch') {
+      cLean = 0.04
+      headPitch = -0.44
+    } else if (cMode === 'coinwin') {
+      cLean = 0.04
+      headPitch = -0.12
+    } else if (cMode === 'coinpoint') {
+      cLean = 0
+      headPitch = -0.04
     }
 
     let hip = V(
@@ -322,6 +341,11 @@ export class Player {
         0.075 * impact,
       0,
     )
+    if (padBlock && stance && !cMode) {
+      // Bring the hips over the planted leg so the knee tracks the pad.
+      hip.x += (reach - 0.08 - hip.x) * padBlock
+      hip.z += (strikeZ + 0.41) * padBlock
+    }
     let lean = cMode
       ? cLean
       : stance
@@ -350,14 +374,15 @@ export class Player {
 
     let grip, dir
     if (bat) {
-      const strike = V(reach, clamp(height + 0.47, 0.62, 1.42), strikeZ)
+      const pose = strikePose(reach + 0.24 * padBlock, height, strikeZ - 0.11)
+      const strike = V(...pose.grip)
       const rest = V(0.375 + load * 0.128, 0.733 + load * (isBack ? 0.42 : 0.32) + 0.012 * Math.sin(time * 3), -0.073),
         finish = V(
           -0.42 + 0.3 * Math.sin(angle),
           type === 1 ? 1.62 : Math.abs(angle) > 1.12 ? 1.16 : 1.34,
           -0.31,
         )
-      const low = V(0, -1, -0.23).normalize()
+      const low = V(...pose.direction)
       if (cMode === 'batraise' || cMode === 'batraise100') {
         // Iconic Cricket 07 bat-raise salute acknowledging the crowd on both sides
         const wave = Math.sin(cTime * 2.8) * 0.26
@@ -426,6 +451,10 @@ export class Player {
           -0.25 - f * 0.36,
         ).normalize()
       }
+      if (!move && !cMode) {
+        if (a > 0.5 && type !== 2) dir.lerp(low, clamp(1 - (a-0.5)*9)).normalize()
+        grip.y = Math.max(grip.y, 0.012 - 0.739*dir.y)
+      }
       this.bat.quaternion.setFromUnitVectors(up, dir.clone().normalize().negate())
       if (motion && !move && !cMode) this.bat.rotateY(motion.z)
       this.bat.position.copy(grip).addScaledVector(dir, 0.125)
@@ -454,12 +483,17 @@ export class Player {
       if (stance && !cMode && s < 0) {
         footPos.z -= Math.max(plant, impact) * (isBack ? -0.14 : 0.28)
         footPos.x += 0.09 * impact
+        if (padBlock) footPos.lerp(V(reach, 0.073, strikeZ + 0.03), padBlock)
       }
       const top = V(hip.x + s * 0.096, hip.y, s * (stance ? 0.081 : 0))
       const knee = top
         .clone()
         .lerp(footPos, 0.5)
         .add(V(s * crouch * 0.24, cMode === 'kneeslide' ? -0.18 : 0, -0.07 - crouch * 0.49 - run * 0.16 - bend * 0.3 - (cMode === 'kneeslide' ? 0.36 : 0)))
+      if (padBlock && s < 0 && !cMode) {
+        knee.x += (reach - knee.x) * padBlock
+        knee.z += (strikeZ + 0.04 - knee.z) * padBlock
+      }
       segment(l.thigh, knee, top)
       segment(l.shin, footPos, knee)
       l.foot.position.copy(footPos)
@@ -498,6 +532,24 @@ export class Player {
       } else if (cMode === 'disappointed' && !bat) {
         // Hands on hips looking down in disbelief after being hit for 6
         hand = shoulder.clone().add(V(s * 0.22, -0.42, -0.04))
+      } else if (cMode === 'coinready' && !bat) {
+        hand = s === 1
+          ? shoulder.clone().add(V(-0.02, -0.08, -0.46))
+          : shoulder.clone().add(V(-0.14, -0.46, -0.04))
+      } else if (cMode === 'coinflick' && !bat) {
+        hand = s === 1
+          ? shoulder.clone().add(V(0.02, 0.34, -0.36))
+          : shoulder.clone().add(V(-0.14, -0.46, -0.04))
+      } else if (cMode === 'coinwatch' && !bat) {
+        hand = shoulder.clone().add(V(s * 0.15, -0.42, -0.06))
+      } else if (cMode === 'coinwin' && !bat) {
+        hand = s === 1
+          ? shoulder.clone().add(V(0.16, 0.44 + Math.sin(cTime * 6) * 0.06, -0.22))
+          : shoulder.clone().add(V(-0.16, -0.42, -0.06))
+      } else if (cMode === 'coinpoint' && !bat) {
+        hand = s === 1
+          ? shoulder.clone().add(V(0.46, 0.02, -0.28))
+          : shoulder.clone().add(V(-0.16, -0.46, -0.04))
       } else if (cMode === 'fistpump' && bat && s === -1) {
         // Batter pumps free fist high after hitting a six or boundary
         const pump = Math.sin(cTime * 9.5) * 0.18
@@ -509,7 +561,7 @@ export class Player {
         hand = shoulder.clone().add(V(-0.1, -0.5, -0.08))
       } else if (dive > 0) {
         hand = shoulder.clone().add(V(s * 0.16, 0.06, -0.68))
-      } else if (keep) {
+      } else if (keep && catchY < 0) {
         hand = V(s * 0.095, 0.137, -0.56)
       } else if (bat) {
         hand = grip.clone().addScaledVector(dir, s * 0.068)

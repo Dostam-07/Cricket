@@ -58,6 +58,22 @@ const { chromium } = require('playwright-core'),
     }
     const step = async (n = 1, ms = 50) => p.evaluate(([n, ms]) => drive(n, ms), [n, ms])
     const click = (sel) => p.evaluate((sel) => document.querySelector(sel).click(), sel)
+    const finishDelivery = async () => {
+      const labels = await p.evaluate(() => {
+        const seen = new Set()
+        for (let i = 0; i < 300; i++) {
+          if (document.querySelector('[data-action=next]')) return [...seen]
+          const label = document.getElementById('return-label')?.textContent
+          if (label) seen.add(label)
+          drive(1, 70)
+        }
+        throw Error('Delivery stalled: ' + document.body.innerText)
+      })
+      assert.equal(await p.locator('#catch-qte').isHidden(), true)
+      assert.equal(await p.locator('#runners').textContent(), '')
+      assert.equal(await p.locator('[data-action=go]').count(), 0)
+      return labels
+    }
     const startMatch = async () => {
       await click('#start')
       // Confirm XI -> call the coin toss -> skip walkthrough if shown
@@ -71,6 +87,166 @@ const { chromium } = require('playwright-core'),
       })
     }
     await p.evaluate(() => (document.querySelector('#overs').value = 1))
+    if (process.env.SUPER_CHECK) {
+      const {innings,record} = await import('./src/cricket.js')
+      const saveExit = async () => {
+        await key('Escape')
+        await click('#saveExit')
+        await click('#savedOk')
+      }
+      const leave = async () => {
+        await p.evaluate(() => window.seedDelivery(2))
+        await key('Enter')
+        await finishDelivery()
+        assert.match(await p.locator('#event').innerText(),/BOWLED/i)
+      }
+      await startMatch()
+      await step()
+      await saveExit()
+      // Enter the last ball of a level chase through the ordinary save format.
+      const match = [innings(1),innings(0)]
+      for (const a of match) for (let i=0;i<(a.side === 1 ? 6 : 5);i++) record(a,{runs:0})
+      await p.evaluate(match => {
+        const sv = JSON.parse(localStorage.getItem('pp-save'))
+        localStorage.setItem('pp-save', JSON.stringify({...sv,match,sIndex:1,target:1,limit:6}))
+      },match)
+      await click('#resumeSave')
+      await step()
+      await leave()
+      await key('Enter')
+      assert.match(await p.locator('#panel').innerText(),/Super Over 1/i)
+      await p.selectOption('#so-bat-0','1')
+      assert.equal(await p.inputValue('#so-bat-1'),'0')
+      await p.selectOption('#so-bat-2','0')
+      await snap('super-setup')
+      await click('#continue')
+      await step()
+      assert.match(await p.locator('#board').innerText(),/SO 1[\s\S]*Tendulkar/i)
+      await leave()
+      await saveExit()
+      await click('#resumeSave')
+      await step()
+      assert.match(await p.locator('#board').innerText(),/0\/1[\s\S]*Sehwag/i)
+      await leave()
+      await key('Enter')
+      assert.match(await p.locator('#panel').innerText(),/Australia need 1 run to win/i)
+      await p.selectOption('#so-bowler',{index:1})
+      await click('#continue')
+      await step()
+      assert.match(await p.locator('#board').innerText(),/NEED 1 OFF 6/i)
+      assert.equal(await p.locator('[data-action=chooseBowler]').count(),0)
+      await snap('super-chase')
+      for (let i=0;i<9;i++) {
+        await key('Enter')
+        await step(5)
+        await key('s')
+        await finishDelivery()
+        if (/Match result/i.test(await p.locator('#dock').innerText())) break
+        await key('Enter')
+      }
+      await key('Enter')
+      assert.match(await p.locator('#panel').innerText(),/Australia won Super Over 1 by [12] wicket/i)
+      assert.equal(await p.locator('.sc-innings').count(),4)
+      const stats = await p.evaluate(() => JSON.parse(localStorage.getItem('pp-stats')))
+      assert.equal(stats.played,1)
+      assert.equal(stats.wickets,0)
+      await click('#quit')
+      // Resume a tied first Super Over in a semi-final. The regulation
+      // match is two overs, so the final must still be two overs.
+      const {teams} = await import('./src/squads.js')
+      const {superInnings,superOverPlan} = await import('./src/superOver.js')
+      const sv = await p.evaluate(() => JSON.parse(localStorage.getItem('pp-save')))
+      const team = i => teams[sv.side[i]]
+      const others = teams.map((_,i) => i).filter(i => !sv.side.includes(i) && teams[i].category === team(0).category)
+      sv.tour = {stage:'semi',rival:sv.side[1],others:others.slice(0,2)}
+      sv.match = [innings(1),innings(0)]
+      for (const a of sv.match) for (let i=0;i<12;i++) record(a,{runs:1})
+      const addInnings = () => {
+        const plan = superOverPlan(sv.match,team,12)
+        const a = superInnings(plan)
+        sv.sIndex = sv.match.push(a)-1
+        sv.target = plan.target
+        return a
+      }
+      for(let i=0;i<2;i++) {
+        const a = addInnings()
+        record(a,{out:'Bowled'})
+        record(a,{out:'Caught'})
+      }
+      const loadFixture = async () => {
+        await p.evaluate(sv => localStorage.setItem('pp-save',JSON.stringify(sv)),sv)
+        await click('#resumeSave')
+      }
+      await loadFixture()
+      assert.match(await p.locator('#panel').innerText(),/Super Over 2[\s\S]*Australia bat first/i)
+      assert.equal(await p.locator('#so-bowler option[value="' + sv.match.at(-1).bowler + '"]').count(),0)
+      await click('#continue')
+      await step()
+      await saveExit()
+      const opening = addInnings()
+      record(opening,{out:'Caught'})
+      record(opening,{out:'Bowled'})
+      await loadFixture()
+      assert.match(await p.locator('#panel').innerText(),/India need 1 run/i)
+      assert.equal(await p.locator('#so-bat-0 option').count(),9)
+      await click('#continue')
+      await step()
+      await saveExit()
+      record(addInnings(),{wide:true})
+      await loadFixture()
+      assert.match(await p.locator('#panel').innerText(),/India won Super Over 2 by 2 wickets/i)
+      assert.equal(await p.locator('.sc-innings').count(),6)
+      assert.match(await p.locator('.sc-team').first().innerText(),/Australia/i)
+      assert.match(await p.locator('#continue').innerText(),/Play final/i)
+      await click('#continue')
+      await step()
+      assert.match(await p.locator('#board').innerText(),/2 OV/i)
+      assert.equal(errors.length,0)
+      console.log('Regulation tie, nominations, resume, two wickets, chase, stats, repeat Super Over and cup progression passed')
+      return
+    }
+    if (process.env.DRS_CHECK) {
+      await startMatch()
+      await step()
+      const appeal = async seed => {
+        await p.evaluate(seed => window.seedDelivery(seed),seed)
+        await key('Enter')
+        await step(34)
+        await key('s')
+        await p.evaluate(() => {
+          for (let n=0;n<90 && !document.querySelector('#drs:not([hidden])');n++) drive(1,65)
+        })
+        assert.equal(await p.locator('#game').getAttribute('data-review'),'offer',await p.locator('body').innerText())
+      }
+      await appeal(2) // right-handed opener
+      assert.match(await p.locator('#drs').innerText(),/2 reviews left/i)
+      await key('Escape')
+      await step(5)
+      assert.equal(await p.locator('#saveExit').isDisabled(),true)
+      await click('#resume')
+      await click('#drs [data-action=review]')
+      await step()
+      await key('Enter')
+      assert.match(await p.locator('#drs').innerText(),/Review lost.*1 review left/i)
+      await key('Enter')
+      await finishDelivery()
+      assert.match(await p.locator('#event').innerText(),/LBW[\s\S]*Decision upheld/i)
+      assert.match(await p.locator('#board').innerText(),/0\/1/)
+      await key('Escape')
+      await click('#saveExit')
+      await click('#savedOk')
+      await click('#resumeSave')
+      await step()
+      await appeal(15) // left-handed replacement
+      assert.match(await p.locator('#drs').innerText(),/1 review left/i)
+      await finishDelivery()
+      assert.match(await p.locator('#board').innerText(),/0\/2/)
+      await key('Escape')
+      assert.match(await p.locator('#overlay').innerText(),/IND 1.*AUS 2/)
+      assert.equal(errors.length,0)
+      console.log('Match review, pause, debit, timeout and next wicket passed')
+      return
+    }
     if (process.env.REVIEW_CHECK) {
       await click('[data-nets]')
       await startMatch()
@@ -80,17 +256,40 @@ const { chromium } = require('playwright-core'),
       await step(34)
       await key('s')
       await p.evaluate(() => {
-        for(let i=0;i<200 && !document.querySelector('[data-action=next]');i++) drive(1,70)
+        for(let i=0;i<100 && !document.querySelector('#meter.linger');i++) drive(1,30)
       })
-      assert.match(await p.locator('#event').innerText(), /lbw|leg before/i)
+      await step(4)
+      await snap('pad')
+      await p.evaluate(() => {
+        for(let i=0;i<80 && !document.querySelector('#game[data-review]');i++) drive(1,50)
+      })
+      console.log('Appeal', await p.locator('#drs').innerText())
+      await snap('drs')
+      assert.equal(await p.locator('#game').getAttribute('data-review'), 'offer')
+      const pendingScore = await p.locator('#board').innerText()
+      await key('r')
+      await step(74)
+      assert.equal(await p.locator('[data-view=tracking]').count(),1)
+      assert.match(await p.locator('#drs').innerText(),/Hitting|Clipping/i)
+      await snap('drs-track')
+      await step(13)
+      assert.equal(await p.locator('#game').getAttribute('data-review'), 'verdict')
+      assert.equal(await p.locator('#board').innerText(),pendingScore)
+      await click('#drs [data-action=continue]')
+      await finishDelivery()
+      assert.match(await p.locator('#event').innerText(), /NOT OUT[\s\S]*Umpire.s Call/i)
       await key('r')
       await p.evaluate(() => {
         for(let i=0;i<140 && !document.querySelector('[data-view=tracking]');i++) drive(1,50)
       })
       assert.equal(await p.locator('[data-view=tracking]').count(),1)
       await step(41,50)
-      assert.match(await p.locator('#hawkeye-slot').innerText(),/HITTING/)
+      assert.match(await p.locator('#hawkeye-slot').innerText(),/CLIPPING[\s\S]*UMPIRE.S CALL/)
       await snap('review')
+      await finishDelivery()
+      await key('Enter')
+      await step()
+      assert.equal(await p.locator('[data-view=runup]').count(),1)
       assert.equal(errors.length,0)
       console.log('LBW trajectory and wicket verdict passed')
       return
@@ -146,10 +345,13 @@ const { chromium } = require('playwright-core'),
         assert.equal(cue, true)
         await snap('catch')
         if (take) await key('s')
-        await step(55)
+        await finishDelivery()
         const outcome = await p.locator('#event').innerText()
         console.log(outcome)
         assert.match(outcome, take ? /CATCH|CAUGHT/ : /DROPPED/)
+        await key('Enter')
+        await step()
+        assert.equal(await p.locator('[data-action=play]').count(),1)
       }
       assert.equal(errors.length, 0)
       return
@@ -171,7 +373,8 @@ const { chromium } = require('playwright-core'),
         await p.evaluate(() => {
           for (let n = 0; n < 800; n++) {
             const m = document.querySelector('#meter')
-            if (m && !m.hidden && parseFloat(m.style.getPropertyValue('--pos')) >= 48) return
+            // A slightly early square drive stays inside the rope.
+            if (m && !m.hidden && parseFloat(m.style.getPropertyValue('--pos')) >= 42.5) return
             drive(1, 10)
           }
         })
@@ -208,8 +411,15 @@ const { chromium } = require('playwright-core'),
       await click('#resume')
       await step(7)
       assert.match(await p.locator('#runners').innerText(), /CALL A RUN/)
+      await key('d')
+      await key('d')
+      const labels = await finishDelivery()
+      assert.deepEqual(labels, ['PICKUP', 'RETURN'], await p.locator('#event').innerText())
+      await key('Enter')
+      await step()
+      assert.equal(await p.locator('[data-view=runup]').count(),1)
       assert.equal(errors.length, 0)
-      console.log('Whites, square stroke, run, cancel, pause and resume passed')
+      console.log('Run, cancel, pause, resume, keeper return and next ball passed')
       return
     }
     await click('#light')

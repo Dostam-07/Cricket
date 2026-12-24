@@ -5,7 +5,7 @@
 <section id="home">
 <header>
 <div class="brand"><svg viewBox="0 0 68 44" aria-hidden="true"><g fill="currentColor"><path d="M10 8h30l-8 7H6zM4 19h25l-3 7H0zm4 11h18l3 6H5z"/><circle cx="47" cy="22" r="20"/></g><g fill="none" stroke="#081325" stroke-width="2.4"><path d="M32 37Q55 32 60 5M35 40Q59 34 64 8"/></g></svg><i>POWERPLAY 07</i></div>
-<nav><button class="active" id="playTab">Play</button><button id="mpTab">Multiplayer</button><button id="statsTab">My stats</button><button id="helpTab">How to play</button></nav>
+<nav><button class="active" id="playTab">Play</button><button id="mpTab">Multiplayer</button><button id="statsTab">My stats</button><button id="helpTab">How to play</button><button id="controlsTab">Controls</button></nav>
 <div class="tools"><button class="icon" id="sound" title="Mute audio"></button><button id="full" class="icon" title="Toggle fullscreen"></button></div>
 </header>
 <main>
@@ -46,6 +46,15 @@
 <canvas id="confetti" aria-hidden="true"></canvas>
 <div id="radar"></div><div id="event"></div><div id="popup"></div><div id="hawkeye-slot"></div>
 <div id="conditions" hidden></div>
+<div id="over-recap" hidden></div>
+<div id="bowl-arc" hidden></div>
+<div id="weather-pill" hidden></div>
+<div id="toss-hud" hidden></div>
+<div id="power-control" hidden>
+  <div><label for="power-level">Power</label><output id="power-readout" for="power-level">100%</output></div>
+  <div><button aria-label="Less power" id="power-down">−</button><input type="range" id="power-level" min="60" max="120" step="5" value="100"><button aria-label="More power" id="power-up">+</button></div>
+</div>
+<aside id="drs" hidden aria-label="Decision review"></aside>
 <div id="walkthrough" hidden></div>
 <button id="catch-qte" hidden type="button"><span class="cq-ring"></span><b>CATCH!</b><small>Click or press S in the green</small></button>
 <div id="ticker"><span>LIVE</span><p id="commentary"></p></div>

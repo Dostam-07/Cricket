@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { newRun, callRun, advance, settle, runnerAt } from './src/running.js'
+import { newRun, callRun, advance, settle, runnerAt, diveRun } from './src/running.js'
+import { overRecapCard } from './src/broadcast.js'
 import { innings, record, done, resolve, delivery } from './src/cricket.js'
 
 function play(times, returnTime, needed) {
@@ -55,4 +56,60 @@ test('a boundary overrides the running call', () => {
     settle(r, res)
     assert.deepEqual(res, { runs })
   }
+})
+
+test('a catch, a return or a boundary ends pending runs once, preserving replay positions', () => {
+  for (const res of [{out:'Caught',runs:0}, {out:'',runs:1}, {out:'',runs:4}]) {
+    const r = newRun()
+    callRun(r)
+    callRun(r)
+    advance(r, 1, 1)
+    const snapshot = runnerAt(r, 1)
+    assert.ok(snapshot > 0 && snapshot < 1)
+    settle(r, res)
+    const result = {...res}
+    callRun(r)
+    advance(r, 7, 6)
+    settle(r, res)
+    assert.deepEqual(res,result)
+    assert.equal(r.finished,true)
+    assert.ok(!r.active && !r.queued && !r.returning)
+    assert.equal(runnerAt(r, 10),snapshot)
+    assert.equal(runnerAt(r, 0.5),snapshot/2)
+  }
+})
+
+test('manual crease dive extends safe reach near the crease and overRecapCard renders', () => {
+  const rNoDive = newRun()
+  callRun(rNoDive)
+  advance(rNoDive, 2.53, 2.53)
+  assert.ok(rNoDive.fraction > 0.91 && rNoDive.fraction < 0.969)
+  const outRes = { runs: 0, out: '' }
+  settle(rNoDive, outRes)
+  assert.equal(outRes.out, 'Run out')
+
+  const rDive = newRun()
+  callRun(rDive)
+  advance(rDive, 2.35, 2.35)
+  assert.equal(diveRun(rDive), true)
+  assert.equal(diveRun(rDive), false, 'dive can only be used once per run')
+  advance(rDive, 2.48, 0.13)
+  const safeRes = { runs: 0, out: '' }
+  settle(rDive, safeRes)
+  assert.equal(safeRes.out, '')
+  assert.equal(safeRes.runs, 1)
+
+  const html = overRecapCard({
+    overNum: 1,
+    scoreText: 'IND 10/1',
+    overRuns: 10,
+    overWkts: 1,
+    balls: [0, 4, 1, 'W', 1, 4],
+    bowlerName: 'Johnson',
+    bowlerStats: { balls: 6, maidens: 0, runs: 10, wickets: 1 },
+    isBowling: true,
+  })
+  assert.match(html, /END OF OVER 1/)
+  assert.match(html, /Johnson/)
+  assert.match(html, /Bowler \(F\)/)
 })

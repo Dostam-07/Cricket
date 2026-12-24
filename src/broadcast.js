@@ -1,9 +1,10 @@
 import { overText, done } from './cricket.js'
+import { evidenceRows } from './review.js'
 
 export function scoreContext(s, limit, target, test) {
   const fall = s.fow?.at(-1)
   const stand = s.score - (fall?.score ?? 0)
-  const projected = !test && !target && s.balls > 0 && s.balls < limit && s.wickets < 10
+  const projected = !test && !target && s.balls > 0 && !done(s, limit, target)
     ? Math.round(s.score * limit / s.balls) : null
   return { stand, projected }
 }
@@ -70,7 +71,8 @@ export function scoreboard(s, t, opp, limit, target, practice = false, test = fa
     '/' +
     s.wickets +
     '</strong></div><div class="overs">' +
-    (practice ? 'Practice' : test ? overText(s.balls) + ' <small>ov</small>' : overText(s.balls) + ' <small>/ ' + limit / 6 + ' OV</small>') +
+    (s.superOver ? 'SO ' + s.superOver + ' <small>' + s.balls + '/6</small>' :
+      practice ? 'Practice' : test ? overText(s.balls) + ' <small>ov</small>' : overText(s.balls) + ' <small>/ ' + limit / 6 + ' OV</small>') +
     '</div><div class="pair">' +
     (done(s, limit, target) ? 'Innings complete' : pair) +
     '</div><div class="bowler"><div class="bw-top">' +
@@ -206,12 +208,19 @@ export function wormChart(match, teamFn) {
 export function hawkEyeBadge(res) {
   const h = res?.hawkEye
   if (!h) return ''
+  if (res.contact === 'pad') {
+    const rows = evidenceRows({kind:'Lbw', h, impact:h.impactInLine})
+    if (res.review) rows.push(['Decision', res.review])
+    return '<div class="hawkeye"><h4>HAWK-EYE</h4>' + rows.map(([key,value]) =>
+      '<div class="he-row"><span>' + key.toUpperCase() + '</span><b class="' +
+      (value === 'Hitting' ? 'hit' : 'ok') + '">' + value.toUpperCase() + '</b></div>').join('') + '</div>'
+  }
   const verdict = (label, ok, hit = false) =>
     '<div class="he-row"><span>' + label + '</span><b class="' + (hit ? 'hit' : ok ? 'ok' : 'no') + '">' + (ok ? (hit ? 'HITTING' : 'YES') : 'NO') + '</b></div>'
   return (
     '<div class="hawkeye"><h4>HAWK-EYE</h4>' +
     verdict('PITCHING', h.inLine, false) +
-    '<div class="he-row"><span>IMPACT</span><b class="' + (Math.abs(h.impactX) < 0.2 ? 'hit' : 'ok') + '">' + (Math.abs(h.impactX) < 0.2 ? 'IN LINE' : 'OUTSIDE') + '</b></div>' +
+      '<div class="he-row"><span>IMPACT</span><b class="' + (h.impactInLine ? 'hit' : 'ok') + '">' + (h.impactInLine ? 'IN LINE' : 'OUTSIDE') + '</b></div>' +
     verdict('WICKETS', h.hitting, h.hitting) +
     '</div>'
   )
@@ -226,16 +235,39 @@ export function inset(r) {
     '%"></b><i style="left:' +
     (94 - 88 * u) +
     '%"></i></div><div class="call">' +
-    (r.returning
-      ? 'TURN BACK'
-      : r.active
-        ? r.queued
-          ? 'TWO CALLED'
-          : 'RUNNING'
-        : r.banked
-          ? r.banked + ' SAFE'
-          : 'CALL A RUN') +
+    (r.diving
+      ? 'DIVING!'
+      : r.returning
+        ? 'TURN BACK'
+        : r.active
+          ? r.queued
+            ? 'TWO CALLED'
+            : 'RUNNING'
+          : r.banked
+            ? r.banked + ' SAFE'
+            : 'CALL A RUN') +
     '</div>'
+  )
+}
+
+// Compact end-of-over TV recap card with ball pills, bowler figures & quick bowling actions
+export function overRecapCard({ overNum, scoreText, overRuns, overWkts, balls, bowlerName, bowlerStats, isBowling }) {
+  const pills = (balls || [])
+    .slice(-6)
+    .map((k) => {
+      const cls = k === 'W' ? 'w' : k >= 4 || k === 'Nb4' || k === 'Nb6' ? 'b' : String(k).startsWith('Wd') || String(k).startsWith('Nb') ? 'x' : ''
+      return '<i class="' + cls + '">' + (k === 0 ? '•' : k) + '</i>'
+    })
+    .join('')
+  const econ = bowlerStats && bowlerStats.balls ? ((bowlerStats.runs * 6) / bowlerStats.balls).toFixed(1) : '0.0'
+  const fig = bowlerStats
+    ? Math.floor(bowlerStats.balls / 6) + '.' + (bowlerStats.balls % 6) + '-' + bowlerStats.maidens + '-' + bowlerStats.runs + '-' + bowlerStats.wickets + ' · Econ ' + econ
+    : ''
+  return (
+    '<div class="or-head"><span>END OF OVER ' + overNum + '</span><strong>' + scoreText + '</strong></div>' +
+    '<div class="or-mid"><span class="or-sum">' + overRuns + ' run' + (overRuns === 1 ? '' : 's') + (overWkts ? ' · ' + overWkts + ' wkt' + (overWkts === 1 ? '' : 's') : '') + '</span><span class="or-balls">' + pills + '</span></div>' +
+    (bowlerName ? '<div class="or-bowler"><b>' + bowlerName + '</b><small>' + fig + '</small></div>' : '') +
+    (isBowling ? '<div class="or-actions"><button type="button" id="orBowl">Bowler (F)</button><button type="button" id="orField">Field (G)</button><button type="button" id="orOk" class="primary">Next</button></div>' : '')
   )
 }
 export function throwInset(end = 'keeper') {
@@ -249,4 +281,18 @@ export function throwInset(end = 'keeper') {
     '</div>' +
     '<div class="call throw-call">THROW: <b>' + (k ? 'KEEPER' : 'BOWLER') + '</b> · <kbd>↑</kbd><kbd>↓</kbd></div>'
   )
+}
+
+// Compact live shot-vector SVG shown inside boundary broadcast cards.
+export function miniShotWheel(angle = 0, runs = 4, mirror = -1) {
+  const len = runs >= 6 ? 21 : 17
+  const dx = mirror * Math.sin(angle) * len
+  const dy = mirror * Math.cos(angle) * len
+  const col = runs >= 6 ? '#ffd166' : '#bfff3d'
+  return '<svg class="mini-wheel" viewBox="0 0 56 56" width="44" height="44" aria-hidden="true">' +
+    '<circle cx="28" cy="28" r="25" fill="rgba(7,17,32,0.72)" stroke="rgba(214,232,255,0.28)" stroke-width="1.5"/>' +
+    '<circle cx="28" cy="28" r="12" fill="none" stroke="rgba(255,255,255,0.24)" stroke-dasharray="2 2"/>' +
+    '<line x1="28" y1="28" x2="' + (28 + dx).toFixed(1) + '" y2="' + (28 + dy).toFixed(1) + '" stroke="' + col + '" stroke-width="2.6" stroke-linecap="round"/>' +
+    '<circle cx="' + (28 + dx).toFixed(1) + '" cy="' + (28 + dy).toFixed(1) + '" r="3.2" fill="' + col + '"/>' +
+    '</svg>'
 }

@@ -45,7 +45,7 @@ export function setCrowdBed(level) {
 // edges mix the two buses, and a missed swing keeps only the air layer.
 export function contactMix(result, played) {
   if (result.noBall) fx('noball')
-  if (result.out === 'Lbw') return fx('pad')
+  if (result.contact === 'pad' || result.out === 'Lbw') return fx('pad')
   if (result.miss) {
     if (played) fx('dive', 0.38)
     return

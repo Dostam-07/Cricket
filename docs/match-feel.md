@@ -42,3 +42,36 @@ The renderer and simulation remain shared by both builds. No new external assets
 - Static skylight occlusion and rib shadows on the roof and fascia use the original precomputed stands texture on the pavilion GLB. The rest of the stadium retains the existing procedural materials. Eco draws 1,024 additional foreground spectator cards in one instanced draw. Contact shadows, boot scuffs and pitch roughness remain in all tiers. Cinematic alone runs the depth-based ambient occlusion, highlight blur and grading pass. Other profiles release its render target.
 - The mix reuses the project's existing bat body, nick, air, pad and timber layers. A thick edge combines body and nick. A missed swing reuses the air layer, a leave stays quiet, and the bails follow the initial impact. Crowd levels respond to the remaining balls, chase pressure and wickets. No downloaded recordings were incorporated.
 - The `RHYTHM_CHECK=1` and `REVIEW_CHECK=1` browser scenarios exercise three timed taps and LBW tracking. Use each flag separately with `node verify.cjs`. The full match check tests preselection, replay camera transitions and score stability.
+
+## Physics and match rules
+
+Distances use metres. Positive z runs from the bowler towards the striker. The simulation uses seconds and gravity of 9.81 m/s². The difficulty setting and slow motion change the presentation clock. The ball has a 36 mm collision radius and a minimum on-screen size so it stays readable in distant camera views.
+
+- Deliveries use an aimed trajectory with swing, seam and a pitch-dependent rebound. The delivery speed after the bounce carries through to the stumps. The review projection remains separate from the ball that strikes the pad.
+- After bat contact the engine integrates drag, spin, gravity and turf resistance at 120 Hz. It compares bounce and boundary times within a step. Each venue uses its own boundary radius. The six distance measures carry to the first landing.
+- Choose a return with the up arrow for the keeper or the down arrow for the bowler. The target locks when the fielder releases the ball. Overthrow boundaries use the runner positions at release. The bails start moving at the wicket event.
+- The model uses tuned coefficients, a timing-based bat collision, simplified pad and catch volumes, and estimated running speeds. It does not model individual grass blades, cloth deformation, player collisions or the stadium seats as rigid bodies. Computer-controlled runs are estimates. A leave assumes no pad contact.
+
+Run `node --test test-physics.mjs` for focused checks and `npm test` for the complete suite. The focused tests cover both batting hands, all delivery families, all pitch types, each venue, both throwing ends and different frame rates.
+
+## Decision reviews
+
+In CPU matches and pass-and-play, each team gets two unsuccessful challenges per innings. Pause to check both balances. Practice gives you unlimited challenges on either side. Online play and the introductory walkthrough keep their existing decisions.
+
+- For an LBW or caught-behind appeal, the side disadvantaged by the call can press **R** or select **Review** within eight seconds. **Enter** accepts the original decision. An expired countdown accepts it too. On a standard controller the top face button requests a review and the bottom one accepts.
+- LBW tracking shows pitching, impact and projected wicket contact. The live ball still rebounds from the pad. Caught-behind reviews use the simulated edge and completed keeper take. A dropped catch cancels the appeal.
+- The initial umpire estimate can differ from the recorded contact. An overturned decision or Umpire’s Call keeps the review. On Umpire’s Call the on-field decision stands. An unsuccessful review spends one challenge.
+- The third umpire checks close returns and stumpings automatically, without spending a challenge. Use **Enter** to skip the evidence or continue after the decision. Once the score is posted, **R** plays an ordinary replay.
+
+Run `node --test test-review.mjs` for the decision logic. Run `node verify.cjs` separately with `REVIEW_CHECK=1` for ball tracking and `DRS_CHECK=1` for a match with a failed review, save and resume, and a timed-out appeal.
+
+## Super Overs
+
+Quick matches, T20s, ODIs, series and knockout games go to a Super Over when the chase finishes level. Tests and practice keep their existing formats. The chasing team bats first in the next round. If scores are still level after both sides bat, the game opens another round.
+
+- Choose the striker, non-striker and next batter when batting. Picking a name already in another slot swaps those players. Choose a bowler before fielding. In pass-and-play you can set both teams’ choices. Online games use automatic nominations.
+- Each side gets six legal balls or two wickets. Wides and no-balls add runs without using a legal ball. A winning extra ends the chase immediately. Five fielders can stand outside the circle. In offline matches both teams start each Super Over innings with one review.
+- The previous Super Over bowler sits out the next round. Dismissed Super Over batters sit out later rounds. If fewer than three players remain in the XI, the game readmits the earliest dismissals needed to fill the three places.
+- The scorecard labels each round separately. The decider counts towards the match result, series and progression through the cup. Only regulation figures count towards player and career totals.
+
+Run `node --test test-super-over.mjs` for scoring, eligibility, repeated ties and the simulated knockout bracket. Set `SUPER_CHECK=1` when running `node verify.cjs` for the browser scenario covering substitutions, saves, a chase and a repeat Super Over in a cup semi-final.

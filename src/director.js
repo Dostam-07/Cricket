@@ -1,5 +1,22 @@
 import { Quaternion, Vector3 } from 'three'
 import { clamp } from './cricket.js'
+import { sprintDistance } from './physics.js'
+
+// Projection is a broadcast graphic, independent of the recorded rebound.
+export const reviewProgress = post => clamp((post - 0.16) / 0.28)
+
+// An intercept ends the chase, including the supporting fielders. Their
+// capped approach distance is a position, not a persistent running flag.
+export function chaseMotion(post, pickup, distance, primary) {
+  const start = primary ? Math.min(0.26, pickup * 0.32) : 0.32
+  const span = primary ? Math.max(0.001, pickup - start) : Math.max(1, distance) / 5.5
+  const max = primary ? 1 : 0.26
+  const elapsed = Math.min(post, pickup) - start
+  const step = primary
+    ? clamp(sprintDistance(elapsed,1) / sprintDistance(span,1))
+    : clamp(elapsed / span, 0, max)
+  return { step, running: post < pickup && distance > 0.3 && step > 0 && step < max }
+}
 
 // A phase-local playhead lets slow motion, a skipped run-up and a reflex
 // catch use different playback rates without advancing match state.
@@ -52,7 +69,8 @@ export class DeliveryTape {
 }
 
 export function shotFor(g, ball) {
-  if (g.replay && g.res?.out === 'Lbw' && g.phase !== 'run') return 'tracking'
+  if (g.reviewing) return g.reviewing === 'Lbw' ? 'tracking' : g.reviewing === 'Caught' ? 'edge' : 'crease'
+  if (g.replay && (g.res?.out === 'Lbw' || g.res?.contact === 'pad') && g.phase !== 'run') return 'tracking'
   if (!g.batting && !g.replay && g.phase === 'hit' && g.res?.out === 'Caught' && g.catchQte === 'open') {
     return 'catch'
   }

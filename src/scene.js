@@ -1,13 +1,15 @@
+import { ballRadius, wicketZ, stumpSpacing, stumpRadius, keeperZ, gravity } from './physics.js'
+import { reviewFrame } from './review.js'
 import * as T from 'three'
 import { profiles, renderRatio } from './graphics.js'
 import { runnerAt } from './running.js'
 import { television } from './television.js'
-import { DeliveryTape, shotFor } from './director.js'
+import { DeliveryTape, shotFor, reviewProgress, chaseMotion } from './director.js'
 import { stridePhase, strokePhase } from './feel.js'
-import { strokeFit } from './cricket.js'
-import { addPavilion } from './rig.js'
+import { strokeFit, contactModel } from './cricket.js'
+import { buildStadiumReplica } from './stadiums.js'
 import { Player } from './actors.js'
-import { decisionTime, gatherSeconds, lengthZone, field, clamp, strikerZ, venues, pitchTypes } from './cricket.js'
+import { decisionTime, gatherSeconds, lengthZone, field, clamp, strikerZ, venues, pitchTypes, weathers, wicketPatch, inWicketPatch } from './cricket.js'
 import { getCamPreset } from './cameras.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
@@ -242,7 +244,7 @@ function stadium(scene) {
   const ring = (r1, r2, y, h, material) =>
     mesh(new T.CylinderGeometry(r2, r1, h, 128, 1, true), material, 0, y + h / 2)
   // Crisp white boundary rope + Ashes-style instanced triangular sponsor cushions (1 draw call!)
-  ring(65.85, 66.15, 0, 0.24, flat(0xf6f3e6))
+  const rope = ring(65.85, 66.15, 0, 0.24, flat(0xf6f3e6))
   const cushionGeo = new T.CylinderGeometry(0.32, 0.32, 3.1, 3)
   cushionGeo.rotateZ(pi / 2)
   const cushionMat = new T.MeshStandardMaterial({ roughness: 0.62, metalness: 0.04 })
@@ -265,6 +267,24 @@ function stadium(scene) {
   if (cushions.instanceColor) cushions.instanceColor.needsUpdate = true
   scene.add(cushions)
 
+  // 4 animated boundary wind flags reacting to live wind angle & speed
+  const flagPoles = []
+  const flagPoleMat = flat(0xe8eef5)
+  const flagClothMat = new T.MeshStandardMaterial({ color: 0xf5a623, roughness: 0.7, side: T.DoubleSide })
+  for (let i = 0; i < 4; i++) {
+    const a = (i * pi) / 2 + pi / 4
+    const holder = new T.Group()
+    holder.position.set(Math.sin(a) * 67.6, 0, Math.cos(a) * 67.6)
+    const pole = new T.Mesh(new T.CylinderGeometry(0.08, 0.1, 4.4, 6), flagPoleMat)
+    pole.position.y = 2.2
+    holder.add(pole)
+    const cloth = new T.Mesh(new T.PlaneGeometry(1.4, 0.72, 4, 1), flagClothMat)
+    cloth.position.set(0.7, 3.9, 0)
+    holder.add(cloth)
+    scene.add(holder)
+    flagPoles.push({ holder, cloth, baseAngle: a })
+  }
+
   const advert = (name, bg, fg, count) => {
     const t = texture(1024, 80, (c) => {
       c.fillStyle = bg
@@ -283,10 +303,11 @@ function stadium(scene) {
   // Sight-screens behind both ends (iconic Cricket 07 broadcast detail!)
   const sightMat = new T.MeshStandardMaterial({ color: 0xf4f4ec, roughness: 0.65 })
   const sightFrame = new T.MeshStandardMaterial({ color: 0x162235, roughness: 0.5 })
+  const screens = []
   for (const sz of [-66.8, 66.8]) {
-    mesh(new T.BoxGeometry(15.5, 5.2, 0.45), sightMat, 0, 2.6, sz)
-    mesh(new T.BoxGeometry(16.1, 0.45, 0.6), sightFrame, 0, 5.3, sz)
-    mesh(new T.BoxGeometry(16.1, 0.4, 0.6), sightFrame, 0, 0.2, sz)
+    screens.push(mesh(new T.BoxGeometry(15.5, 5.2, 0.45), sightMat, 0, 2.6, sz))
+    screens.push(mesh(new T.BoxGeometry(16.1, 0.45, 0.6), sightFrame, 0, 5.3, sz))
+    screens.push(mesh(new T.BoxGeometry(16.1, 0.4, 0.6), sightFrame, 0, 0.2, sz))
   }
 
   // Big stadium Jumbotron scoreboard screen
@@ -413,12 +434,16 @@ function stadium(scene) {
   scene.add(frontRow)
   const lowerBowl = ring(71, 87, 0, 10, flat(0xbac6d8, crowd))
   const fascia = ring(86, 86, 11.4, 2.6, flat(0x162438))
-  ring(85, 90, 13.9, 0.65, flat(0xc6c9c2))
+  const midRim = ring(85, 90, 13.9, 0.65, flat(0xc6c9c2))
   const upperBowl = ring(85, 102, 14.5, 10, flat(0xbac3df, crowd))
-  ring(101, 101, 24, 1, flat(0x1f3046))
+  const upperRim = ring(101, 101, 24, 1, flat(0x1f3046))
   const roof = ring(87, 102, 24, 1.1, flat(0x43546b))
   const edge = ring(87, 87, 23.8, 0.68, flat(0xf0e7dc))
-  addPavilion(scene, [fascia,roof,edge])
+  // Bespoke 3D architectural replicas for all 8 world cricket stadiums (Lord's, MCG, Ahmedabad, Eden, Wankhede, SCG, Newlands, Chinnaswamy)
+  const landmarkGroup = new T.Group()
+  scene.add(landmarkGroup)
+  const genericLightSprites = []
+  const replicaLightSprites = []
 
   // Steel roof trusses & soaring stadium floodlight towers
   const metal = [],
@@ -471,8 +496,15 @@ function stadium(scene) {
     beam.rotateX(pi / 2)
     lightBeams.push(beam)
   }
-  mesh(mergeGeometries(metal), flat(0x8893a6))
-  mesh(mergeGeometries(lights), flat(0xfffeed))
+  const genericTruss = mesh(mergeGeometries(metal), flat(0x8893a6))
+  const genericLamps = mesh(mergeGeometries(lights), flat(0xfffeed))
+  genericTruss.visible = false
+  genericLamps.visible = false
+  lightSprites.forEach((s) => { s.visible = false; genericLightSprites.push(s) })
+  lightBeams.forEach((b) => { b.visible = false })
+  roof.visible = false
+  edge.visible = false
+  upperRim.visible = false
 
   // Three atmospheric sky domes (Sunset, Day, Night with stars!)
   const skyMap = (palette, stars = false) =>
@@ -520,13 +552,13 @@ function stadium(scene) {
   // Stumps (named so bowled dismissal tilts/scatters them!) + bails
   const wood = new T.MeshStandardMaterial({ color: 0xffe6b2, roughness: 0.45 })
   const stumpsBat = []
-  for (const z of [-10.06, 10.06]) {
-    for (const x of [-0.1, 0, 0.1]) {
-      const stump = mesh(new T.CylinderGeometry(0.0175, 0.019, 0.714, 12), wood, x, 0.367, z)
+  for (const z of [-wicketZ, wicketZ]) {
+    for (const x of [-stumpSpacing, 0, stumpSpacing]) {
+      const stump = mesh(new T.CylinderGeometry(stumpRadius, stumpRadius, 0.714, 12), wood, x, 0.367, z)
       stump.castShadow = true
       if (z > 0) stumpsBat.push({ mesh: stump, baseX: x })
       for (let k = 0; k < 3; k++)
-        mesh(new T.CylinderGeometry(0.0185, 0.0195, 0.087, 10), flat(0xb8242e), x, 0.2 + 0.18 * k, z)
+        stump.add(mesh(new T.CylinderGeometry(0.0185, 0.0195, 0.087, 10), flat(0xb8242e), 0, 0.2 + 0.18*k - 0.367, 0))
     }
     for (const x of [-0.05, 0.05])
       mesh(new T.BoxGeometry(0.112, 0.025, 0.022), wood, x, 0.738, z).name = 'bail' + Math.sign(z)
@@ -545,14 +577,36 @@ function stadium(scene) {
       dome.material.map = skies[i]
       beamMat.opacity = i === 2 ? 0.075 : 0.0
       lightSprites.forEach((s) => s.scale.set(i === 2 ? 48 : 30, i === 2 ? 34 : 21, 1))
+      replicaLightSprites.forEach((s) => {
+        s.visible = i === 2 || i === 0
+        s.scale.set(i === 2 ? 48 : 28, i === 2 ? 34 : 20, 1)
+      })
     },
     setVenue: (venueId, pitchId = 'normal') => {
       const vn = venues.find((x) => x.id === venueId) || venues[0]
       const pt = pitchTypes[pitchId] || pitchTypes.normal
+      for (const obj of [rope, cushions]) obj.scale.set(vn.radius / 66, 1, vn.radius / 66)
+      flagPoles.forEach((f) => {
+        f.holder.position.set(Math.sin(f.baseAngle) * (vn.radius + 1.6), 0, Math.cos(f.baseAngle) * (vn.radius + 1.6))
+      })
+      for (const obj of screens) obj.position.z = Math.sign(obj.position.z)*(vn.radius+0.8)
       lowerBowl.material.color.setHex(vn.crowdTint)
       upperBowl.material.color.setHex(vn.crowdTint)
+      // Open heritage grounds (Lord's, Newlands) keep low sightlines so the Media Centre pod & Table Mountain shine!
+      const lowBowl = vn.id === 'lords' || vn.id === 'newlands'
+      upperBowl.visible = !lowBowl
+      fascia.visible = !lowBowl
+      midRim.visible = !lowBowl
+      midBoard.visible = !lowBowl
+      replicaLightSprites.length = 0
+      buildStadiumReplica(vn.id, landmarkGroup, {
+        glowTex: glow,
+        crowdTex: crowd,
+        lightSpritesOut: replicaLightSprites,
+      })
       lowBoard.material.map = advert(`POWERPLAY  ///  ${vn.name.toUpperCase()}`, vn.ringColor, vn.accentColor, 22).map
       midBoard.material.map = advert(`///  ${vn.city.toUpperCase()}  ·  CRICKET 07  ///`, vn.ringColor, '#effaff', 20).map
+      updateJumbo(vn.name.toUpperCase(), vn.city.toUpperCase() + ' · ' + vn.capacity, vn.radius + 'M BOUNDARY')
       stripMat.color.setHex(pt.color)
       // Blend pitch tint subtly against base neutral so canvas texture retains grain
       stripMat.color.lerp(new T.Color(0xffffff), 0.35)
@@ -561,6 +615,7 @@ function stadium(scene) {
       const o = 0.025 + Math.sqrt(clamp(w)) * 0.67
       wearDecals.forEach((d) => (d.material.opacity = o))
     },
+    flagPoles,
     updateJumbo,
     stumpsBat,
   }
@@ -576,7 +631,7 @@ export function makeScene(container, initial = 'Balanced') {
 
   const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   const scene = new T.Scene(),
-    cam = new T.PerspectiveCamera(42, 1, 0.045, 340)
+    cam = new T.PerspectiveCamera(42, 1, 0.045, 520)
   scene.background = new T.Color(0xadc9ef)
   scene.fog = new T.FogExp2(0xfbe6d7, 0.0039)
   const ambient = new T.HemisphereLight(0xfffafa, 0xd9cbb8, 1.55)
@@ -613,6 +668,14 @@ export function makeScene(container, initial = 'Balanced') {
     scene.fog.density = i === 2 ? 0.0058 : 0.0038
   }
   const setVenue = (venueId, pitchId) => env.setVenue(venueId, pitchId)
+  let weatherCfg = weathers.clear
+  let windState = { angle: 0.78, speed: 10 }
+  const setWeather = (weatherId = 'clear', wind = null) => {
+    weatherCfg = weathers[weatherId] || weathers.clear
+    if (wind) windState = wind
+    scene.fog.density = weatherCfg.fog
+    ambient.intensity *= weatherCfg.ambient
+  }
 
   let profile, postFX, effectFailed = false
   const resize = () => {
@@ -655,15 +718,15 @@ export function makeScene(container, initial = 'Balanced') {
   scene.add(contactShadows)
   const actors = new T.Group()
   scene.add(actors)
-  const bails = scene.children.filter((o) => o.name === 'bail1')
+  const bails = scene.children.filter((o) => o.name === 'bail1' || o.name === 'bail-1')
 
   // Realistic high-contrast leather cricket ball (no bloated neon glow)
   const ball = new T.Mesh(
-    new T.SphereGeometry(0.082, 24, 16),
+    new T.SphereGeometry(ballRadius, 24, 16),
     new T.MeshStandardMaterial({ color: 0xf7f5ef, emissive: 0x2c2c28, roughness: 0.24, metalness: 0.1 }),
   )
   const seam = new T.Mesh(
-    new T.TorusGeometry(0.082, 0.0085, 8, 28),
+    new T.TorusGeometry(ballRadius, 0.0025, 8, 28),
     new T.MeshStandardMaterial({ color: 0x9b1f24, roughness: 0.52 }),
   )
   const outline = new T.Mesh(ball.geometry, new T.MeshBasicMaterial({ color: 0x182437, side: T.BackSide }))
@@ -691,20 +754,32 @@ export function makeScene(container, initial = 'Balanced') {
   )
   scene.add(spark)
 
-  // Hawk-Eye glowing ball-tracking trajectory ribbon (visible in replay!)
-  const hawkLine = new T.Line(
-    new T.BufferGeometry(),
-    new T.LineBasicMaterial({ color: 0x4be1ff, transparent: true, opacity: 0.92 }),
-  )
-  hawkLine.visible = false
-  scene.add(hawkLine)
-
-  const hawkProj = new T.Line(
-    new T.BufferGeometry(),
-    new T.LineBasicMaterial({ color: 0xff5a6a, transparent: true, opacity: 0.92 }),
-  )
-  hawkProj.visible = false
-  scene.add(hawkProj)
+  // Build one set of review tubes per delivery. Separate splines retain
+  // the exact bounce, pad and stump positions, even on a very full ball.
+  let reviewed
+  const paths = [0x36d9ff, 0xffc445, 0xff4256].map(color => {
+    const path = new T.Mesh(new T.BufferGeometry(),
+      new T.MeshBasicMaterial({color, transparent:true, opacity:0.86, toneMapped:false}))
+    path.visible = false
+    scene.add(path)
+    return path
+  })
+  function reviewPath(d, z, hit, post) {
+    const limits = [-8.95, d.bounce, d.at[2], d.stumps[2]]
+    for (const [i, path] of paths.entries()) {
+      const start = limits[i], span = limits[i+1] - start
+      if (reviewed !== d) {
+        if (i === 2) path.material.color.setHex(d.onTarget ? 0xff4256 : 0xbfff40)
+        const points = Array.from({length:33}, (_, j) => v(...d.point(start + span*j/32)))
+        path.geometry.dispose()
+        path.geometry = new T.TubeGeometry(new T.CatmullRomCurve3(points), 96, i === 2 ? 0.027 : 0.018, 8, false)
+      }
+      const progress = i === 2 ? hit ? reviewProgress(post) : 0 : hit ? 1 : clamp((z - start) / span)
+      path.visible = progress > 0
+      path.geometry.setDrawRange(0, Math.ceil(96 * progress) * 8 * 6)
+    }
+    reviewed = d
+  }
   const reviewDots = [0x36d9ff,0xffc445,0xff4256].map(color => {
     const dot = new T.Mesh(new T.SphereGeometry(0.067,14,10),
       new T.MeshBasicMaterial({ color, depthTest:false, transparent:true, toneMapped:false }))
@@ -789,6 +864,22 @@ export function makeScene(container, initial = 'Balanced') {
   targetCore.rotation.x = -pi / 2
   scene.add(targetCore)
 
+  // Bowler-only wicket-threat patch ("sweet spot") showing where hitting creates high dismissal chances
+  const dangerPatchFill = new T.Mesh(
+    new T.CircleGeometry(1, 32),
+    new T.MeshBasicMaterial({ color: 0xff8c1a, side: T.DoubleSide, transparent: true, opacity: 0.42, depthWrite: false }),
+  )
+  dangerPatchFill.rotation.x = -pi / 2
+  dangerPatchFill.visible = false
+  scene.add(dangerPatchFill)
+  const dangerPatchRing = new T.Mesh(
+    new T.RingGeometry(0.76, 1.0, 32),
+    new T.MeshBasicMaterial({ color: 0xffd166, side: T.DoubleSide, transparent: true, opacity: 0.96, depthWrite: false }),
+  )
+  dangerPatchRing.rotation.x = -pi / 2
+  dangerPatchRing.visible = false
+  scene.add(dangerPatchRing)
+
   // Ashes-style 3D spin turn-direction wedge pointing which way the ball will turn after bounce
   const wedgeShape = new T.Shape()
   wedgeShape.moveTo(0, 0.34)
@@ -820,9 +911,9 @@ export function makeScene(container, initial = 'Balanced') {
   catchCore.visible = false
   scene.add(catchCore)
 
-  // EA Cricket 07 style 3D hitting arc group (ground wedge + distance ring + rising parabolic loft arc)
+  // EA Cricket 07 style 3D hitting arc group — exact 0.26 rad half-angle matching radar() 1:1!
   const hitArc = new T.Group()
-  const wedgeGeo = new T.CircleGeometry(14, 24, pi / 2 - 0.3, 0.6)
+  const wedgeGeo = new T.CircleGeometry(14, 24, pi / 2 - 0.26, 0.52)
   wedgeGeo.rotateX(-pi / 2)
   const wedgeMat = new T.MeshBasicMaterial({
     color: 0xbfff40,
@@ -834,7 +925,7 @@ export function makeScene(container, initial = 'Balanced') {
   const wedge = new T.Mesh(wedgeGeo, wedgeMat)
   hitArc.add(wedge)
 
-  const rimGeo = new T.RingGeometry(13.65, 14.08, 28, 1, pi / 2 - 0.34, 0.68)
+  const rimGeo = new T.RingGeometry(13.65, 14.08, 28, 1, pi / 2 - 0.26, 0.52)
   rimGeo.rotateX(-pi / 2)
   const rimMat = new T.MeshBasicMaterial({
     color: 0xbfff40,
@@ -897,6 +988,152 @@ export function makeScene(container, initial = 'Balanced') {
     prevKey = '',
     lastJumbo = ''
 
+  // Live 3D Captains Coin Toss group (two captains + match referee + stamped gold coin)
+  const tossGroup = new T.Group()
+  tossGroup.visible = false
+  scene.add(tossGroup)
+  const makeCoinFace = (letter, ring) => {
+    const c = document.createElement('canvas')
+    c.width = 256
+    c.height = 256
+    const ctx = c.getContext('2d')
+    const grad = ctx.createRadialGradient(108, 96, 18, 128, 128, 126)
+    grad.addColorStop(0, '#fff2ad')
+    grad.addColorStop(0.55, '#f4c542')
+    grad.addColorStop(1, '#b88214')
+    ctx.fillStyle = grad
+    ctx.beginPath()
+    ctx.arc(128, 128, 124, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.strokeStyle = ring
+    ctx.lineWidth = 10
+    ctx.beginPath()
+    ctx.arc(128, 128, 102, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.fillStyle = '#5c3c00'
+    ctx.font = '900 112px Georgia, serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(letter, 128, 134)
+    const tex = new T.CanvasTexture(c)
+    tex.colorSpace = T.SRGBColorSpace
+    return new T.MeshStandardMaterial({ map: tex, metalness: 0.78, roughness: 0.24 })
+  }
+  const coinRim = new T.MeshStandardMaterial({ color: 0xe3b130, metalness: 0.9, roughness: 0.22 })
+  const coinGeo = new T.CylinderGeometry(0.078, 0.078, 0.018, 32)
+  const tossCoin = new T.Mesh(coinGeo, [coinRim, makeCoinFace('H', '#8d6209'), makeCoinFace('T', '#8d6209')])
+  tossCoin.castShadow = true
+  tossGroup.add(tossCoin)
+  let tossState = null
+  let tossKey = ''
+  let capA = null, capB = null, tossRef = null
+
+  function setToss(state) {
+    tossState = state
+    if (!state) {
+      tossGroup.visible = false
+      actors.visible = true
+      return
+    }
+    const { me, them } = state
+    const k = [me.id, them.id, !!me.whites].join(':')
+    if (k !== tossKey) {
+      tossKey = k
+      for (const p of [capA, capB, tossRef]) {
+        if (!p) continue
+        p.disposed = true
+        p.rig?.kit.skeleton.dispose()
+        tossGroup.remove(p.root)
+      }
+      capA = new Player(me, 0, 'field', false, false)
+      capB = new Player(them, 0, 'field', false, false)
+      tossRef = new Player(me, 0, 'ump', false, false)
+      for (const p of [capA, capB, tossRef]) {
+        p.root.traverse((o) => { o.castShadow = true })
+        tossGroup.add(p.root)
+      }
+    }
+    capA.root.position.set(-0.88, 0, 0)
+    capA.root.rotation.y = -pi / 2 + 0.18
+    capB.root.position.set(0.88, 0, 0)
+    capB.root.rotation.y = pi / 2 - 0.18
+    tossRef.root.position.set(0, 0, -0.82)
+    tossRef.root.rotation.y = pi
+    tossGroup.visible = true
+    actors.visible = false
+    monitor.hidden = true
+    marker.visible = false
+    hitArc.visible = false
+    loftArc.visible = false
+    ball.visible = false
+    outline.visible = false
+  }
+
+  function drawToss(st) {
+    const t = st.t || 0
+    const time = st.clock || 0
+    const stage = st.stage || 'idle'
+    env.updateJumbo(st.me.code + ' VS ' + st.them.code, 'AT THE TOSS', (st.venueName || 'POWERPLAY').toUpperCase())
+    const flipDur = 1.75
+    const u = stage === 'flip' ? clamp(t / flipDur) : stage === 'result' ? 1 : 0
+    const isHeads = st.face !== 'TAILS'
+    const homeWon = st.winner === 0
+
+    if (stage === 'idle') {
+      capA.pose({ time, celeb: 'coinready', celebPhase: time })
+      capB.pose({ time, celeb: 'coinwatch', celebPhase: time })
+      tossRef.pose({ time, signal: '' })
+      tossRef.root.rotation.y = pi
+      tossCoin.position.set(-0.41, 1.32 + Math.sin(time * 3.2) * 0.015, 0.10)
+      tossCoin.rotation.set(0.2, time * 1.4, 0)
+    } else if (stage === 'flip') {
+      const flick = u < 0.18
+      capA.pose({ time, celeb: flick ? 'coinflick' : 'coinwatch', celebPhase: time })
+      capB.pose({ time, celeb: 'coinwatch', celebPhase: time })
+      tossRef.pose({ time, signal: '' })
+      tossRef.root.rotation.y = pi
+      const arcY = 1.34 + 1.95 * (4 * u * (1 - u)) - 0.12 * u
+      const driftX = -0.36 * (1 - u) + 0.04 * Math.sin(u * pi)
+      tossCoin.position.set(driftX, Math.max(0.06, arcY), 0.10 * (1 - u))
+      const spinTurns = 7 * pi * 2
+      const finalRx = isHeads ? 0 : pi
+      tossCoin.rotation.set(u < 0.98 ? u * spinTurns + finalRx : finalRx, u * pi * 2, Math.sin(u * pi) * 0.22)
+    } else {
+      capA.pose({ time, celeb: homeWon ? 'coinwin' : 'coinwatch', celebPhase: time })
+      capB.pose({ time, celeb: !homeWon ? 'coinwin' : 'coinwatch', celebPhase: time })
+      tossRef.pose({ time, celeb: 'coinpoint', celebPhase: time })
+      tossRef.root.rotation.y = homeWon ? pi + 0.62 : pi - 0.62
+      tossCoin.position.set(0, 0.032, 0.05)
+      tossCoin.rotation.set(isHeads ? 0 : pi, 0.4, 0)
+    }
+
+    // Broadcast pitchside orbit camera framing captains, referee, and coin arc!
+    const sway = Math.sin(time * 0.35) * 0.28
+    const coinLift = stage === 'flip' ? 4 * u * (1 - u) : 0
+    const camPos = stage === 'result'
+      ? v(0.22 + sway * 0.45, 1.56, 4.45)
+      : v(sway, 1.52 + coinLift * 0.28, 5.15 - coinLift * 0.15)
+    const look = stage === 'flip'
+      ? v(tossCoin.position.x * 0.25, 1.35 + coinLift * 0.85, 0)
+      : v(0, 1.02, -0.1)
+    cam.position.copy(camPos)
+    cam.lookAt(look)
+    cam.fov = 39
+    cam.updateProjectionMatrix()
+    monitor.hidden = true
+    if (profile === profiles.Cinematic && !effectFailed) {
+      try {
+        postFX ??= television(renderer)
+        postFX.draw(scene, cam)
+      } catch {
+        effectFailed = true
+        postFX?.dispose()
+        postFX = null
+      }
+    }
+    if (!postFX) renderer.render(scene, cam)
+  }
+
   function roster(batting, bowling, s) {
     const id = [
       batting.id,
@@ -932,11 +1169,12 @@ export function makeScene(container, initial = 'Balanced') {
       })
     actors.clear()
     const make = (team, n, role, shadowCast = true) => {
+      const isBowler = role === 'field' && n === s.bowler
       const mirror =
         role === 'bat'
           ? team.xi[n].hand === 'L'
-          : role === 'field' && n === s.bowler && ['pl', 'sla', 'lws'].includes(team.xi[n].style)
-      let p = new Player(team, n, role, mirror)
+          : isBowler && ['pl', 'sla', 'lws'].includes(team.xi[n].style)
+      let p = new Player(team, n, role, mirror, isBowler)
       actors.add(p.root)
       p.root.traverse((o) => (o.castShadow = shadowCast))
       p.pose()
@@ -955,7 +1193,9 @@ export function makeScene(container, initial = 'Balanced') {
 
   const easeWeight = (p) => clamp((p - 0.24) * 1.68)
 
-  function draw(g) {
+  function draw(liveGame) {
+    if (tossState) return drawToss(tossState)
+    const g = reviewFrame(liveGame)
     const { phase, clock, shot, res, delivery: d, time, batting, progress: p, post, replay } = g
     const run = phase === 'run',
       flight = phase === 'flight',
@@ -963,8 +1203,21 @@ export function makeScene(container, initial = 'Balanced') {
       live = flight || hit,
       following = hit && (!res.miss || res.byes)
 
-    // Update stadium wear & Jumbotron periodically
+    // Update stadium wear, ball aging/scuff visual, fluttering wind flags & Jumbotron
     env.setWear(g.wear || 0)
+    const bAge = clamp(g.ballAge || 0, 0, 1)
+    ball.material.roughness = 0.22 + bAge * 0.42
+    if (batting?.whites) {
+      ball.material.color.setHex(0xb51226).lerp(new T.Color(0x521218), bAge * 0.55)
+    } else {
+      ball.material.color.setHex(0xf7f5ef).lerp(new T.Color(0xc2b89f), bAge * 0.45)
+    }
+    const wSpd = Math.max(4, windState.speed || 8)
+    for (const f of env.flagPoles) {
+      f.holder.rotation.y = (windState.angle || 0) + Math.sin(time * (1.8 + wSpd * 0.14)) * (0.1 + wSpd * 0.008)
+      f.cloth.scale.x = 0.78 + Math.min(0.45, wSpd * 0.02)
+      f.cloth.rotation.y = Math.sin(time * (4.5 + wSpd * 0.22)) * 0.22
+    }
     const jKey = g.jumboText || ''
     if (jKey && jKey !== lastJumbo) {
       lastJumbo = jKey
@@ -977,7 +1230,7 @@ export function makeScene(container, initial = 'Balanced') {
     const creaseX = g.creaseX || 0
 
     // EA Cricket 07 3D Hitting Arc anchored at live batter creaseX
-    const showArc = batting && !replay && (phase === 'ready' || run || (flight && fp < 0.5 && !shot))
+    const showArc = batting && !g.purist && !replay && (phase === 'ready' || run || (flight && fp < 0.5 && !shot))
     hitArc.visible = creaseGuide.visible = showArc
     if (showArc) {
       const fade = flight ? clamp(1 - fp * 2) : 1
@@ -991,15 +1244,16 @@ export function makeScene(container, initial = 'Balanced') {
       assist.material.color.setHex(arcColor)
       hitArc.position.set(creaseX, 0.032, strikerZ)
       hitArc.rotation.y = -strokeFit(g.selection, null, g.angle, g.hand).angle
-      hitArc.scale.setScalar(g.blockPreview ? 0.36 : g.loftPreview ? 1.25 : 1.0)
+      hitArc.scale.setScalar(g.blockPreview ? 0.36 : (g.loftPreview ? 1.25 : 1) * (1 + ((g.power ?? 100)-100)*0.007))
       loftArc.visible = !!g.loftPreview && !g.blockPreview
       if (loftArc.visible) {
         const pts = []
+        // End right at the outer arc rim (14m * 1.25 scale = 17.5m ground reach) so loft arc aligns strictly with ground wedge!
         for (let i = 0; i <= 20; i++) {
           const f = i / 20
-          const dist = f * 26
-          const elev = Math.sin(f * pi) * 7.2
-          pts.push(v(0, 0.55 + elev, -dist))
+          const dist = f * 14
+          const elev = Math.sin(f * pi) * 4.4
+          pts.push(v(0, 0.42 + elev, -dist))
         }
         loftArcGeo.setFromPoints(pts)
         loftArc.frustumCulled = false
@@ -1019,10 +1273,12 @@ export function makeScene(container, initial = 'Balanced') {
       : following && res.runs > 0 && res.runs < 4
         ? clamp((post - 0.3) / Math.max(0.8, res.duration - 0.3)) * res.runs
         : 0
-    const moving = following && runs % 1 > 0.001
+    const moving = following && phase === 'hit' && post < res.duration && runs % 1 > 0.001
     const u = runs % 2 > 1 ? 2 - (runs % 2) : runs % 2
-    const plant = clamp((fp - 0.62) * 3.1) * (1 - clamp((post - 0.26) / 0.38))
-    const footPush = shot?.advance ? 0.39 : foot === 'back' ? -0.11 : 0.13
+    const plant = shot?.advance && hit && (res.out === 'Stumped' || res.stumpMissed)
+      ? 1 - clamp((post - 1.1) / 0.5) * (res.stumpMissed ? 1 : 0)
+      : clamp((fp - 0.62) * 3.1) * (1 - clamp((post - 0.26) / 0.38))
+    const footPush = shot?.advance ? 0.62 : foot === 'back' ? -0.11 : 0.13
 
     bat.root.rotation.y = runs % 2 > 1 !== !!(manual && g.runner.returning && !replay) ? pi : 0
     bat.root.position.set(
@@ -1038,16 +1294,17 @@ export function makeScene(container, initial = 'Balanced') {
     // No distracting sky fireworks on routine balls: let the 3D player celebrations own the moment.
     if (profile.shadows) stepFireworks(dt)
 
+    const actionTime = phase === 'result' ? Math.max(res.duration, g.actionTime || 0) + clock : Math.max(post, g.actionTime || 0)
     const isResult = phase === 'result' && !replay && !!res
-    const decided = hit && (phase === 'result' || (post >= decisionTime(res) &&
+    const decided = hit && !g.appeal && !g.review && (phase === 'result' || (post >= decisionTime(res) &&
       (res.out !== 'Caught' || g.sounded || replay)))
     const isWicketCeleb = decided && !replay && !!res.out
     if (profile.shadows && !reducedMotion) {
       env.cheer(decided && !replay && (res.out || res.runs >= 4) && (!isResult || clock < 1.8))
     }
     const isMilestoneCeleb = isResult && !!g.milestone
-    const isSixCeleb = isResult && !res?.out && res?.runs >= 6
-    const isFourCeleb = isResult && !res?.out && res?.runs === 4
+    const isSixCeleb = isResult && !res.out && !res.overthrow && res.runs === 6
+    const isFourCeleb = isResult && !res.out && !res.overthrow && !res.byes && res.runs === 4
     const batCeleb = isMilestoneCeleb
       ? (g.milestone >= 100 ? 'batraise100' : 'batraise')
       : isWicketCeleb
@@ -1074,9 +1331,13 @@ export function makeScene(container, initial = 'Balanced') {
         ? 'clap'
         : ''
 
+    const padBlock = hit ? res.contact === 'pad' :
+      flight && shot && (batting ? g.padBlock : contactModel(d, shot, 1).padBlock)
+    const runDive = manual && g.runner.diving ? clamp((g.runner.diveTimer || 0) / 0.48, 0.25, 1) : 0
     bat.pose({
       time,
-      run: moving ? 1 : isWicketCeleb && phase === 'result' ? 0.55 : 0,
+      run: moving ? 1 : isWicketCeleb && phase === 'result' && clock * 0.85 < 2.8 ? 0.55 : 0,
+      dive: runDive,
       swing: shotP,
       clip: live ? clip : 'stance',
       clipTime,
@@ -1085,6 +1346,7 @@ export function makeScene(container, initial = 'Balanced') {
       style: shot?.style || '',
       foot,
       plant,
+      padBlock: padBlock ? clamp((fp - 0.64) / 0.32) * (1 - clamp((post - 0.32) / 0.36)) : 0,
       strikeZ: strikerZ - bat.root.position.z + 0.11,
       reach: clamp(((d?.at[0] || 0) - creaseX) * g.hand + 0.285, -0.69, 1.08),
       load: easeWeight(fp),
@@ -1094,6 +1356,7 @@ export function makeScene(container, initial = 'Balanced') {
     non.pose({
       time,
       run: moving ? 1 : isMilestoneCeleb && clock < 1.25 ? 0.65 : 0,
+      dive: runDive,
       celeb: nonCeleb,
       celebPhase: 0.4,
     })
@@ -1110,12 +1373,13 @@ export function makeScene(container, initial = 'Balanced') {
     const ballOn = live && !(ext && ballT >= (res.endTime ?? res.duration)) &&
       !(hit && post >= res.keeperTime) && !(decided && res.out === 'Caught') && !(hit && phase === 'result' && !ext)
     ball.visible = shadow.visible = trail.visible = ballOn
+    if (g.purist && !replay) trail.visible = false
     if (live) {
       ball.position.copy(points[points.length - 1])
-      const spinScale = d?.rpm ? d.rpm / 90 : d?.spin ? 24 : 18
-      const axisDir = d?.seamAxis || 1
-      ball.rotation.x = time * spinScale
-      ball.rotation.z = time * (d?.spin ? spinScale * 0.65 * axisDir : 3.2 * axisDir)
+      const spinScale = d.rpm * 2*pi/60
+      const rotation = flight ? fp*d.flight*spinScale : d.flight*spinScale + post*spinScale*0.6
+      const tilt = (d.spin ? 0.65 : 0.12)*(d.seamAxis || 1)
+      ball.quaternion.setFromAxisAngle(v(1,0,tilt).normalize(), rotation)
       shadow.position.set(ball.position.x, 0.019, ball.position.z)
       shadow.material.opacity = clamp(0.5 - ball.position.y * 0.04, 0.08, 0.48)
       trail.geometry.setFromPoints(points)
@@ -1146,45 +1410,31 @@ export function makeScene(container, initial = 'Balanced') {
       spark.material.opacity = 0
     }
 
-    // Hawk-Eye trajectory arc during replays
-    if (replay && d && (flight || hit)) {
-      const pre = []
-      for (let z = -8.95; z <= d.bounce; z += 0.45) pre.push(v(...d.point(z)))
-      pre.push(v(...d.point(d.bounce)))
-      hawkLine.geometry.setFromPoints(pre)
-      hawkLine.geometry.setDrawRange(0, hit ? pre.length : Math.max(2, pre.filter(pt => pt.z <= ball.position.z).length))
-      hawkLine.visible = true
-      const proj = []
-      for (let z = d.bounce; z <= 10.1; z += 0.25) proj.push(v(...d.point(z)))
-      hawkProj.geometry.setFromPoints(proj)
-      hawkProj.material.color.setHex(d.onTarget ? 0xff4c5e : 0xbeff43)
-      hawkProj.visible = hit || fp > 0.82
-    } else {
-      hawkLine.visible = hawkProj.visible = false
-    }
-
-    // Flying bails + shattering stumps on Bowled / Run out
-    const broken =
-      hit && res.out === 'Run out'
-        ? clamp((post - res.duration + 0.1) * 9)
-        : hit && res.out === 'Bowled'
-          ? clamp((post - 0.08) * 2.2)
-          : hit && res.out === 'Stumped'
-            ? clamp((post - 0.16) * 3.5)
-            : 0
-    bails.forEach((b, i) => {
+    // The ball clock stops at a run-out. The bails still have to land.
+    const wicketAge = hit && (res.closeReturn || ['Run out','Bowled','Stumped'].includes(res.out))
+      ? Math.max(0, actionTime - decisionTime(res)) : 0
+    const broken = clamp(wicketAge * 2.5)
+    bails.forEach((b, index) => {
+      const sign = b.name === 'bail1' ? 1 : -1
+      const i = index % 2
+      const launch = 2.4 + 0.5*i
+      const land = (launch + Math.sqrt(launch*launch + 2 * gravity * 0.708)) / gravity
+      const u = sign === Math.sign(res?.targetZ ?? wicketZ) ? Math.min(land, wicketAge) : 0
       b.position.set(
-        (i ? 1 : -1) * (0.05 + broken * (0.48 + i * 0.18)),
-        0.738 * (1 - broken) + 3.0 * broken * (1 - broken) + 0.03 * broken,
-        10.06 + broken * (0.98 + i * 0.46),
+        (i ? 1 : -1)*(0.05 + u*(0.92 + i*0.18)),
+        0.738 + u*(launch - gravity*u/2),
+        sign * (wicketZ + u*(1.45 + i*0.46)),
       )
-      b.rotation.set(broken * 9.2, broken * 13, broken * 5.8)
+      b.rotation.set(u*9.2, u*13, u*5.8)
     })
     env.stumpsBat.forEach(({ mesh: st, baseX }, i) => {
-      const tilt = res?.out === 'Bowled' ? broken * (i === 1 ? 1.15 : i === 0 ? -0.35 : 0.42) : 0
-      st.rotation.x = tilt
-      st.rotation.z = tilt * (i - 1) * 0.35
-      st.position.set(baseX, 0.367 - tilt * 0.18, 10.06 + tilt * 0.28)
+      const tilt = hit && res.out === 'Bowled'
+        ? broken * (Math.abs(baseX - d.stumps[0]) < 0.055 ? 1.18 : 0.18)
+        : hit && res.out === 'Stumped'
+          ? broken * (i === 1 ? 0.28 : 0.12)
+          : 0
+      st.rotation.set(tilt, 0, (1 - i) * tilt * 0.3)
+      st.position.set(0, 0.357, 0).applyQuaternion(st.quaternion).add(v(baseX, 0.01, wicketZ))
     })
 
     // Umpire broadcast signals on results
@@ -1193,6 +1443,7 @@ export function makeScene(container, initial = 'Balanced') {
       if (res.out) umpSignal = 'out'
       else if (res.wide) umpSignal = 'wide'
       else if (res.noBall) umpSignal = 'noball'
+      else if (res.overthrow) umpSignal = res.overthrowBoundary ? 'four' : ''
       else if (res.runs === 6) umpSignal = 'six'
       else if (res.runs === 4) umpSignal = 'four'
     }
@@ -1205,7 +1456,6 @@ export function makeScene(container, initial = 'Balanced') {
       : res?.out === 'Run out' || res?.out === 'Stumped'
         ? v(0, 0, 7.6)
         : v(g.arm * (g.around ? -1 : 1) * 0.85, 0, -5.2)
-    const reaction = following ? Math.min(0.26, res.pickup * 0.32) : 0
     const pickupPoint = following ? v(...res.position(res.pickup)) : null
     const huddleModes = ['highfive', 'roar', 'jump', 'highfive', 'airplane', 'jump', 'clap', 'roar', 'highfive']
     for (let i = 0; i < def.length; i++) {
@@ -1248,10 +1498,13 @@ export function makeScene(container, initial = 'Balanced') {
         if (i === 0 && d && (flight || hit)) {
           const grab = clamp((fp - 0.66) * 2.05)
           const take = hit && res.keeperTime ? clamp(post / res.keeperTime) : 0
-          const glove = take ? d.point(13.65) : d.at
-          const x = d.at[0] + (glove[0] - d.at[0]) * take
+          const glove = take ? d.point(keeperZ) : d.at
+          const stumping = hit && res.out === 'Stumped' ? clamp((post-res.keeperTime)/(res.wicketTime-res.keeperTime)) : 0
+          root.position.z += (wicketZ+0.36-root.position.z)*stumping
+          const x = (d.at[0] + (glove[0] - d.at[0])*take)*(1-stumping)
           root.position.x += (clamp(x, -1.92, 1.92) - root.position.x) * (grab + (1 - grab) * take)
           gloveHeight += (clamp(glove[1], 0.18, 2.02) - gloveHeight) * take
+          gloveHeight += (0.71-gloveHeight)*stumping
         }
         if (isWicketCeleb) {
           // Teammates sprint inward to mob the bowler around a lively circle
@@ -1272,7 +1525,9 @@ export function makeScene(container, initial = 'Balanced') {
         player.pose({
           time,
           run: isWicketCeleb && phase !== 'result' ? 0.85 : 0,
-          catchY: !isWicketCeleb && !isMilestoneCeleb && i === 1 ? 0.67 : !isWicketCeleb && !isMilestoneCeleb && i === 0 && hit ? gloveHeight : -1,
+          catchY: !isWicketCeleb && !isMilestoneCeleb && i === 1
+            ? (flight && fp > 0.78 ? 0.52 : hit && res?.edged ? 0.92 : 0.67)
+            : !isWicketCeleb && !isMilestoneCeleb && i === 0 && hit && res.keeperTime ? gloveHeight : -1,
           celeb: fCeleb,
           celebPhase: cPhase,
         })
@@ -1281,17 +1536,18 @@ export function makeScene(container, initial = 'Balanced') {
         const end = pickupPoint.clone(),
           from = root.position.clone()
         const dist = from.distanceTo(end)
-        const step =
-          i === res.fielder
-            ? clamp((post - reaction) / Math.max(0.001, res.pickup - reaction))
-            : isWicketCeleb
-              ? clamp(((phase === 'result' ? clock : post - decisionTime(res)) * (0.68 + (i % 3) * 0.14)), 0, 0.92)
-              : clamp(((post - 0.32) * 5.5) / Math.max(1, dist), 0, 0.26)
-        if (i === 0 && res.throwing && res.fielder !== 0 && !isWicketCeleb) {
-          end.set(0, 0, 10.34)
-          root.position.lerp(end, clamp(post / 1.2))
-          root.rotation.y = Math.atan2(-ballPos.x, 10.34 - ballPos.z)
-          player.pose({ time, catchY: 0.78 })
+        const chase = chaseMotion(post, res.pickup, dist, i === res.fielder)
+        const step = isWicketCeleb && i !== res.fielder
+          ? clamp((actionTime - decisionTime(res)) * (0.68 + (i % 3) * 0.14), 0, 0.92)
+          : chase.step
+        const receiver = res.throwEnd === 'bowler' ? 10 : 0
+        if (i === receiver && res.throwing && res.fielder !== receiver && !isWicketCeleb) {
+          const approach = clamp(post / Math.min(1.2, res.overthrowStart))
+          const facing = Math.atan2(-pickupPoint.x, res.targetZ - pickupPoint.z)
+          end.set(Math.sin(facing)*0.36, 0, res.targetZ + Math.cos(facing)*0.36)
+          root.position.lerp(end, approach)
+          root.rotation.y = facing
+          player.pose({ time, catchY: 0.8 })
           continue
         }
         const ringA = (i / 10) * pi * 2 + 0.25
@@ -1310,13 +1566,14 @@ export function makeScene(container, initial = 'Balanced') {
             : isMilestoneCeleb
               ? Math.atan2(root.position.x - bat.root.position.x, root.position.z - bat.root.position.z)
               : Math.atan2(from.x - targetPos.x, from.z - targetPos.z)
-        const throwing = i === res.fielder && res.throwing && post >= res.pickup && !isWicketCeleb
+        const throwing = i === res.fielder && res.throwing && actionTime >= res.pickup && !isWicketCeleb
         if (throwing) {
-          const turn = Math.atan2(root.position.x, root.position.z - 10)
+          const turn = Math.atan2(root.position.x, root.position.z - res.targetZ)
           const delta = turn - root.rotation.y
           root.rotation.y += Math.atan2(Math.sin(delta), Math.cos(delta)) * clamp((post - res.pickup) / 0.27)
         }
-        const isDiving = i === res.fielder && res.diving && res.pickup - post < 0.34 && post < res.pickup + 0.16
+        const age = actionTime - res.pickup
+        const isDiving = i === res.fielder && res.diving && age > -0.34 && age < 0.34
         const followCeleb = isWicketCeleb
           ? (i === res.fielder
               ? (phase !== 'result' && post < res.pickup + 0.75 ? 'kneeslide' : 'roar')
@@ -1326,14 +1583,14 @@ export function makeScene(container, initial = 'Balanced') {
             : ''
         player.pose({
           time,
-          run: !isWicketCeleb && step > 0 && step < 0.94 ? 1 : (isWicketCeleb && i !== res.fielder && step < 0.78 ? 0.85 : 0),
-          dive: isDiving ? clamp(1 - Math.abs(post - res.pickup) / (throwing ? 0.16 : 0.34)) : 0,
-          throwAge: throwing ? (post - res.pickup) * 0.32 / gatherSeconds(res.byes) : -1,
+          run: !isWicketCeleb && chase.running ? 1 : (isWicketCeleb && i !== res.fielder && step < 0.78 ? 0.85 : 0),
+          dive: isDiving ? clamp(1 - Math.abs(age) / (throwing ? 0.16 : 0.34)) : 0,
+          throwAge: throwing ? age * 0.32 / gatherSeconds(res.byes) : -1,
           celeb: followCeleb,
           celebPhase: cPhase,
           catchY:
-            !isWicketCeleb && !isMilestoneCeleb && i === res.fielder && res.pickup - post < 0.31 && post < res.pickup + 0.45
-              ? post > res.pickup + 0.1
+            !isWicketCeleb && !isMilestoneCeleb && i === res.fielder && age > -0.31 && age < 0.45
+              ? age > 0.1
                 ? 1.32
                 : end.y
               : -1,
@@ -1351,8 +1608,8 @@ export function makeScene(container, initial = 'Balanced') {
       }
       tape = new DeliveryTape(nodes, profile.shadows ? 720 : 300)
     }
-    if (tape && deliveryRef === g && phase !== 'result') {
-      const cursor = run ? clock : flight ? fp : post
+    if (tape && deliveryRef === liveGame && phase !== 'result' && g.review?.stage !== 'offer') {
+      const cursor = run ? clock : flight ? fp : actionTime
       if (!replay) tape.capture(phase, cursor)
       else if (tape.play(phase, cursor)) {
         for (const player of [bat,non,...def]) player.rig?.sync()
@@ -1363,11 +1620,35 @@ export function makeScene(container, initial = 'Balanced') {
     const curColor = lengthZone(curZ) === 'full' ? 0xbcff33 : lengthZone(curZ) === 'short' ? 0xff5a6a : 0xffd166
     target.material.color.setHex(curColor)
     targetCore.material.color.setHex(curColor)
-    target.visible = targetCore.visible = marker.visible = !hit && (!batting || run || flight) && fp < 0.94 && (!flight || d.pos(fp)[2] < d.bounce - 0.75)
+    target.visible = targetCore.visible = marker.visible = !hit && (!g.purist || (!batting && phase === 'ready')) &&
+      (!batting || run || flight) && fp < 0.94 && (!flight || d.pos(fp)[2] < d.bounce - 0.75)
     target.position.set(d ? d.x : g.line, 0.027, curZ)
     targetCore.position.set(target.position.x, 0.026, target.position.z)
     marker.position.copy(target.position)
     marker.scale.setScalar(1.12 + Math.sin(time * 5) * 0.09)
+
+    // Bowler-only wicket-threat patch on the pitch (hidden from batter & in purist mode!)
+    const showPatch = !batting && !replay && !hit && !g.purist && (phase === 'ready' || phase === 'run')
+    dangerPatchFill.visible = dangerPatchRing.visible = showPatch
+    if (showPatch) {
+      const wp = wicketPatch({
+        pace: g.pace,
+        mode: g.mode,
+        hand: g.hand,
+        pitchType: g.pitchType || 'normal',
+        around: !!g.around,
+      })
+      const onSpot = inWicketPatch(g.line, g.length, wp)
+      const pulse = onSpot ? 1 + Math.sin(time * 8) * 0.08 : 1
+      dangerPatchFill.position.set(wp.x, 0.031, wp.z)
+      dangerPatchRing.position.set(wp.x, 0.032, wp.z)
+      dangerPatchFill.scale.set(wp.rx * 1.45 * pulse, wp.rz * 1.25 * pulse, 1)
+      dangerPatchRing.scale.set(wp.rx * 1.45 * pulse, wp.rz * 1.25 * pulse, 1)
+      dangerPatchFill.material.color.setHex(onSpot ? 0xbfff3d : 0xff6b1a)
+      dangerPatchFill.material.opacity = onSpot ? 0.48 : 0.38
+      dangerPatchRing.material.color.setHex(onSpot ? 0xd9ff66 : 0xffe066)
+      dangerPatchRing.material.opacity = onSpot ? 1.0 : 0.94
+    }
 
     // Spin turn-direction wedge aligned with real turn math in cricket.js
     const showTurn = target.visible && !g.pace && !batting
@@ -1409,16 +1690,39 @@ export function makeScene(container, initial = 'Balanced') {
     const view = shotFor(g, ballPos)
     if (renderer.domElement.dataset.view !== view) renderer.domElement.dataset.view = view
     const tracking = view === 'tracking'
+    if (tracking) {
+      reviewPath(d, ballPos.z, hit, post)
+      if (hit && post >= 0.16) ball.visible = shadow.visible = trail.visible = false
+    } else {
+      for (const path of paths) path.visible = false
+    }
     // Clear the projected leg-before line once the pad impact is visible.
     for (const player of def) player.root.visible = !tracking
     non.root.visible = !tracking
     contactShadows.visible = !tracking
     bat.root.visible = !(tracking && hit && post > 0.16)
     reviewDots.forEach((dot, i) => {
-      dot.visible = tracking && (i === 0 ? hit || g.bounced : hit && (i === 1 || post > 0.16))
+      if (tracking && i === 2) dot.material.color.setHex(d.onTarget ? 0xff4256 : 0xbfff40)
+      dot.visible = tracking && (i === 0 ? hit || g.bounced : hit && (i === 1 || reviewProgress(post) === 1))
       if (dot.visible) dot.position.set(...(i === 0 ? d.point(d.bounce) : i === 1 ? d.at : d.stumps))
     })
-    if (tracking) {
+    if (g.flyover > 0 && !replay) {
+      // Broadcast pre-match stadium flyover sweeping past the bespoke 3D landmarks & pitch!
+      const u = clamp(1 - g.flyover / 2.6, 0, 1)
+      const ang = -0.62 + u * 1.24
+      e = v(Math.sin(ang) * 46, 15.5 - u * 4.5, Math.cos(ang) * 46)
+      l = v(0, 1.8, -10 + u * 6)
+      fov = 44
+    } else if (view === 'crease') {
+      const z = res.targetZ ?? wicketZ
+      e = v(8.5, 0.93, Math.sign(z)*strikerZ)
+      l = v(0, 0.61, z - Math.sign(z)*0.6)
+      fov = 22
+    } else if (view === 'edge') {
+      e = v(4.5*g.hand, 1.65, 6.9)
+      l = v(d.at[0], Math.max(0.72,d.at[1]), strikerZ)
+      fov = 29
+    } else if (tracking) {
       const push = ease((fp - 0.58) / 0.42)
       e = v(0.02, 2.95 - push * 1.35, -17 + push * 10)
       l = v(0, 0.49, 8.6)
@@ -1511,8 +1815,8 @@ export function makeScene(container, initial = 'Balanced') {
         const release = res.pickup + gatherSeconds(res.byes)
         const arrival = res.overthrowStart ?? res.duration
         const returning = ease((post - release) / Math.max(0.01, arrival - release))
-        const toCrease = ease((12 - Math.hypot(ballPos.x, ballPos.z - 10)) / 9) * returning
-        l.lerp(v(0, 0.84, 9.8), toCrease * 0.8)
+        const toCrease = ease((12 - Math.hypot(ballPos.x, ballPos.z - res.targetZ)) / 9) * returning
+        l.lerp(v(0, 0.84, res.targetZ), toCrease * 0.8)
         span += Math.sin(returning * pi) * 2.5 - 2.3 * toCrease
       }
       if (view === 'chase') {
@@ -1540,7 +1844,7 @@ export function makeScene(container, initial = 'Balanced') {
         e = celebCenter.clone().add(v(Math.sin(orbit) * 7.2, 2.35, Math.cos(orbit) * 7.2))
         l = celebCenter.clone().add(v(0, 1.2, 0))
         fov = 43
-      } else if (res.runs >= 6) {
+      } else if (isSixCeleb) {
         const orbit = clock * 0.28 + 0.2
         e = bat.root.position.clone().add(v(Math.sin(orbit) * 5.8, 1.9, -Math.cos(orbit) * 5.8))
         l = bat.root.position.clone().add(v(0, 1.45, 0))
@@ -1572,7 +1876,7 @@ export function makeScene(container, initial = 'Balanced') {
 
     if (ballOn) {
       const worldPerPixel = 2 * e.distanceTo(ball.position) * Math.tan(fov * pi / 360) / innerHeight
-      ball.scale.setScalar(clamp(worldPerPixel * (flight ? 4.3 : 3.4) / 0.082, 1, 5.5))
+      ball.scale.setScalar(clamp(worldPerPixel * (flight ? 4.3 : 3.4) / ballRadius, 1, 9))
       outline.visible = worldPerPixel > 0.009
     }
     def[0].root.visible = !tracking && (!back || following)
@@ -1635,5 +1939,5 @@ export function makeScene(container, initial = 'Balanced') {
     return ray.ray.intersectPlane(new T.Plane(v(0, 1, 0), 0), v())
   }
 
-  return { draw, roster, pick, lighting, setVenue, graphics }
+  return { draw, roster, pick, lighting, setVenue, setWeather, graphics, setToss }
 }

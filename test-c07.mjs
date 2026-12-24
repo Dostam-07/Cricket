@@ -573,3 +573,21 @@ test('scoreboard balls show only the current over (never previous over)', async 
   const legacy = { balls: 8, history: [4, 1, 0, 6, 2, 1, 'Wd', 4, 'Nb1', 0] }
   assert.deepEqual(currentOverBalls(legacy), ['Wd', 4, 'Nb1', 0])
 })
+
+test('core seeded determinism produces identical ball-by-ball results', async () => {
+  const { setCoreSeed } = await import('./src/core/rng.js')
+  const runSeq = () => {
+    setCoreSeed(671)
+    const out = []
+    for (let i = 0; i < 6; i++) {
+      const b = delivery({ mode: i % 4, line: 0.06, length: 5.0, side: 1, bowler: { style: 'pf' }, batter: { role: 'bat', hand: 'R' } })
+      const r = resolve(b, { t: 0.94, angle: 0.15, type: i % 2, foot: 'front' }, 1)
+      out.push({ x: +b.at[0].toFixed(4), y: +b.at[1].toFixed(4), runs: r.runs, out: r.out, dist: r.distance })
+    }
+    return out
+  }
+  const a = runSeq()
+  const b = runSeq()
+  assert.deepEqual(a, b, 'same seed yields byte-identical ball-by-ball sequence')
+  setCoreSeed(null)
+})

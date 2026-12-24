@@ -5,6 +5,15 @@ export const profiles = {
 }
 export const graphicsModes = ['Auto', ...Object.keys(profiles)]
 
+export function supportsWebGL2() {
+  try {
+    const c = document.createElement('canvas')
+    return !!(window.WebGL2RenderingContext && c.getContext('webgl2'))
+  } catch {
+    return false
+  }
+}
+
 export function renderRatio(profile, width, height, dpr) {
   return Math.min(dpr, profile.ratio, Math.sqrt(profile.pixels / Math.max(1, width * height)))
 }

@@ -1,10 +1,11 @@
 import packs from './squads.json' with {type:'json'}
 import {teams as original} from './core/data.js'
 import { parodyName } from './core/parody.js'
+import { isPace, bowlOrder } from './core/order.js'
+export { isPace, bowlOrder }
 
 export const bowlingNames={pf:'Right-arm pace',pl:'Left-arm pace',sla:'Left-arm orthodox',leg:'Leg spin',off:'Off spin',lws:'Left-arm wrist spin','-':'—'}
 export const roles={bat:'Batter',bowl:'Bowler',ar:'All-rounder',wk:'Keeper'}
-export const isPace=p=>['pf','pl'].includes(p.style)
 export function xiOrder(squad,captain){
  const choices=new Set()
  const add=(test,n)=>{for(const [i,p] of squad.entries())if(test(p)&&!choices.has(i)&&choices.size<11){choices.add(i);if(!--n)break}}
@@ -44,13 +45,6 @@ export const teams=packs.map(p=>{
  const flag=(oldCup&&old?.flag)||crest||old?.flag||fallback
  return orderTeam({...p,squad:parodiedSquad,captain:parodiedCaptain,kit,flag,accent,pants:kit,skin:old?.skin||[0xb1704c,0x915634,0xdfa17a,0x87502f],helmet:old?.helmet||0x132644,print:light?'#102343':'#ffffff',oldCup},xiOrder(parodiedSquad,parodiedCaptain))
 })
-export function bowlOrder(t,over){
- const list=t.attack.slice(0,5)
- const quick=list.filter(i=>isPace(t.xi[i]))
- const spin=list.filter(i=>!isPace(t.xi[i]))
- const cycle=[quick[0],spin[0],...quick.slice(1),...spin.slice(1)].filter(i=>i!==undefined)
- return cycle[over%cycle.length]
-}
 export function selectionScreen(t,modal,close,save){
  let order=[...t.order],marked=-1
  function draw(){

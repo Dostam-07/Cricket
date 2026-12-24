@@ -62,3 +62,22 @@ export function boneWorld(bone, out = V()) {
   bone.updateWorldMatrix(true, false)
   return out.setFromMatrixPosition(bone.matrixWorld)
 }
+
+// Ground the rig vertically so the lowest planted foot/toe rests cleanly on groundY.
+export function lockFeet(rig, groundY = 0, clearance = 0.04) {
+  if (!rig?.root || !rig.bones) return
+  rig.root.position.y = groundY
+  rig.root.updateMatrixWorld(true)
+  let minY = Infinity
+  for (const name of ['footL', 'footR', 'toeL', 'toeR']) {
+    const b = rig.bones[name]
+    if (!b) continue
+    const y = boneWorld(b, _v).y
+    if (y < minY) minY = y
+  }
+  if (Number.isFinite(minY)) {
+    const delta = groundY + clearance - minY
+    // Only snap when within plausible stance/stride offset to avoid pulling airborne jumps down
+    if (Math.abs(delta) < 0.35) rig.root.position.y += delta
+  }
+}

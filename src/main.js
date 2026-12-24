@@ -71,6 +71,16 @@ const home = $('home'),
   game = $('game'),
   overlay = $('overlay'),
   dock = $('dock')
+function show3dFallback() {
+  const isHttp = location.protocol === 'http:' || location.protocol === 'https:'
+  modal(
+    '3D unavailable',
+    '<p>WebGL 2 is unavailable in this browser. Enable hardware acceleration in Chrome or Edge, or play the lightweight Canvas 2D fallback powered by the same cricket engine.</p>' +
+      (isHttp
+        ? '<div class="fieldbar"><a class="primary" style="display:inline-flex;align-items:center;justify-content:center;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:800" href="../dist-2d/index.html">Launch Powerplay 2D</a></div>'
+        : '<p><small>Open <code>dist-2d/index.html</code> for the zero-WebGL Canvas 2D mode.</small></p>'),
+  )
+}
 const read = (k, d) => {
   try {
     return JSON.parse(localStorage.getItem('pp-' + k)) ?? d
@@ -878,10 +888,7 @@ function begin() {
       scene = makeScene(game, activeGraphics)
     } catch (e) {
       console.error(e)
-      modal(
-        '3D unavailable',
-        '<p>Powerplay requires WebGL 2. Integrated graphics are supported. Try hardware acceleration in Chrome or Edge, then reopen the game. If WebGL 2 is blocked, Eco cannot start the 3D scene.</p>',
-      )
+      show3dFallback()
       return
     }
   }
@@ -1047,10 +1054,7 @@ function showToss() {
       scene = makeScene(game, activeGraphics)
     } catch (e) {
       console.error(e)
-      modal(
-        '3D unavailable',
-        '<p>Powerplay requires WebGL 2. Integrated graphics are supported. Try hardware acceleration in Chrome or Edge, then reopen the game.</p>',
-      )
+      show3dFallback()
       return
     }
   }
@@ -1190,7 +1194,7 @@ function resumeSaved() {
       scene = makeScene(game, activeGraphics)
     } catch (e) {
       console.error(e)
-      modal('3D unavailable', '<p>Powerplay requires WebGL 2. Integrated graphics are supported. Try hardware acceleration in Chrome or Edge, then reopen the game. If WebGL 2 is blocked, Eco cannot start the 3D scene.</p>')
+      show3dFallback()
       return
     }
   }

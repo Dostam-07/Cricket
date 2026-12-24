@@ -132,6 +132,15 @@ Switch to **Whites** on the home screen for traditional kits, a cherry-red leath
 | :---: | :---: |
 | ![Redesigned Broadcast Scorebug](docs/media/board-redesign.jpg) | ![Fixed Bowler Release Action](docs/media/bowler-action-fixed.jpg) |
 
+### Powerplay HD Stage & Canvas 2D Fallback
+| HD 11-Player Stage (LOD0 + LOD2, Dusk) | HD Bat-Ball Contact & Pitch Wear (Floodlit) |
+| :---: | :---: |
+| ![Powerplay HD Dusk Stage](docs/hd/hd-phase4-dusk.jpg) | ![Powerplay HD Floodlit Contact](docs/hd/hd-phase4-floodlit.jpg) |
+
+| Zero-WebGL Canvas 2D Fallback (`dist-2d/`) | HD Ball-Tracking Arc & Slow-Mo Replay |
+| :---: | :---: |
+| ![Canvas 2D Fallback](docs/media/render-2d-fallback.jpg) | ![HD Ball Tracking and Slow-Mo](docs/hd/hd-ball-track.jpg) |
+
 ### Tier 1 Combo: Crease Dive, Curved Bowling Arc & End-of-Over Recap
 | Mobile Portrait Lock (Landscape-Only) | Mobile Landscape Home (844x390, Zero Overflow) |
 | :---: | :---: |
@@ -334,13 +343,20 @@ Gamepads using the standard W3C mapping are also supported (left stick/D-pad to 
 
 All planned roadmap items are complete!
 
+## Architecture: One Core, Three Presentations
+
+- **`src/core/`** (zero Three.js, zero DOM, seeded deterministic RNG): physics, rules, AI, bowling rotation (`order.js`), match state, DRS, Super Overs, league, awards, highlights, traits, and parody names.
+- **Lite (`dist/` + `Powerplay-International.html`, 6.7 MB offline):** Full Three.js game with all modes, teams, stadiums, multiplayer, and offline single-file playback.
+- **HD (`dist-hd/`):** Streamed multi-file Three.js delivery stage with 11 players (`LOD0` + `LOD2`), `lockFeet()`, `Day`/`Dusk`/`Floodlit` sky domes, live aiming marker, Ball-Tracking arc (`B`), Slow-Mo replay (`P`), and quiet reading HUD. See [ASSETS.md](ASSETS.md) for the asset & licence ledger.
+- **2D Fallback (`dist-2d/`, 30 KB):** Behind-the-bowler Canvas 2D cricket mode with zero WebGL dependency, sharing `src/core/cricket.js`.
+
 ## Scripts & Checks
 
 ```bash
 npm run build   # Builds multi-file dist/ + standalone Powerplay-International.html
 npm run dev     # Builds and serves dist/ at http://localhost:4173
 npm run mp      # Starts the WebSocket server for Online 1v1 multiplayer
-npm test        # Runs unit tests (92 passing checks)
+npm test        # Runs unit tests (94 passing checks)
 node verify.cjs # Runs deterministic end-to-end match verification in Chrome
 npm run preview # Runs a short real-time Chrome smoke test
 node verify.cjs # One-over match in installed Chrome, including graphics and replay
@@ -384,6 +400,6 @@ node verify.cjs # One-over match in installed Chrome, including graphics and rep
 │   ├── tokens.css               # Unified design token layer
 │   ├── polish.css               # Broadcast UI polish, mode pill rail, Nets panel, walkthrough card
 │   └── template.html / *.css    # Layout shell and broadcast styling
-└── test*.mjs                    # Node unit tests (92 passing checks)
+└── test*.mjs                    # Node unit tests (94 passing checks)
 ```
 #

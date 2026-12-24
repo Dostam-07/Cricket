@@ -1,7 +1,7 @@
 import { coreRandom } from './rng.js'
 // Instant CPU-vs-CPU matches for tournament rounds the player is not involved in.
 import { innings, record, done, delivery, computerShot, resolve } from './cricket.js'
-import { bowlOrder } from '../squads.js'
+import { bowlOrder } from './order.js'
 import { superOverPlan, superInnings } from './superOver.js'
 
 export function simulateInnings(batTeam, bowlTeam, limit, target, level = 1, s = innings(0)) {

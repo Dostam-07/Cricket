@@ -84,6 +84,51 @@ export function buildGround(scene) {
     }
   }
 
+  // Pitch wear patches + subtle footmarks
+  const wear = canvasTexture(256, 256, (c, w, h) => {
+    const g = c.createRadialGradient(w / 2, h / 2, 10, w / 2, h / 2, w / 2)
+    g.addColorStop(0, 'rgba(92,62,34,0.48)')
+    g.addColorStop(0.6, 'rgba(110,78,44,0.22)')
+    g.addColorStop(1, 'rgba(110,78,44,0)')
+    c.fillStyle = g
+    c.fillRect(0, 0, w, h)
+  })
+  const wearMat = new T.MeshBasicMaterial({ map: wear, transparent: true, opacity: 0.72, depthWrite: false })
+  for (const [wx, wz, sx, sz] of [[0.42, 5.2, 1.1, 2.4], [-0.42, 4.9, 0.9, 2.0], [0, -8.5, 1.3, 1.8], [0, 8.6, 1.2, 1.6]]) {
+    const wd = new T.Mesh(new T.PlaneGeometry(sx, sz), wearMat)
+    wd.rotation.x = -Math.PI / 2
+    wd.position.set(wx, 0.011, wz)
+    scene.add(wd)
+  }
+
+  // Slatted sightscreens behind both ends for high ball contrast
+  const sightTex = canvasTexture(512, 192, (c, w, h) => {
+    c.fillStyle = '#f2f2ea'
+    c.fillRect(0, 0, w, h)
+    for (let y = 26; y < h; y += 10) {
+      c.fillStyle = y % 20 === 0 ? 'rgba(20,34,53,0.08)' : 'rgba(255,255,255,0.45)'
+      c.fillRect(0, y, w, 3)
+    }
+    c.fillStyle = '#142642'
+    c.fillRect(0, 0, w, 24)
+    c.fillStyle = '#c0fb43'
+    c.fillRect(0, 22, w, 3)
+    c.font = 'bold 13px Arial'
+    c.textAlign = 'center'
+    c.fillStyle = '#eef4ff'
+    c.fillText('POWERPLAY HD', w / 2, 16)
+  })
+  const sightMat = new T.MeshStandardMaterial({ map: sightTex, roughness: 0.65 })
+  const sightFrame = new T.MeshStandardMaterial({ color: 0x162235, roughness: 0.5 })
+  for (const sz of [-66.8, 66.8]) {
+    const s = new T.Mesh(new T.BoxGeometry(15.5, 5.2, 0.45), sightMat)
+    s.position.set(0, 2.6, sz)
+    scene.add(s)
+    const top = new T.Mesh(new T.BoxGeometry(16.1, 0.4, 0.58), sightFrame)
+    top.position.set(0, 5.25, sz)
+    scene.add(top)
+  }
+
   // Boundary rope + advertising boards
   const rope = new T.Mesh(
     new T.TorusGeometry(66, 0.12, 8, 128),
@@ -109,70 +154,98 @@ export function buildGround(scene) {
   boards.position.y = 0.75
   scene.add(boards)
 
-  // Crowd texture: tiny coloured heads with skin caps
+  // Improved crowd texture: stepped seat tiers, dark concrete aisles & natural colour variation
   const crowd = canvasTexture(1024, 256, (c, w, h) => {
-    c.fillStyle = '#182437'
+    c.fillStyle = '#142033'
     c.fillRect(0, 0, w, h)
-    const cols = ['#c95b3a', '#e7e2c9', '#8e97a3', '#e8b95f', '#2a7bd4', '#3f5ea6', '#243a5c', '#d9e2f5', '#a65b58']
-    for (let row = 0; row < 22; row++) {
-      c.fillStyle = '#8a93a5'
-      c.fillRect(0, row * 12, w, 1)
-      for (let x = 0; x < 150; x++) {
-        const px = x * 7 + Math.random() * 4
-        const py = row * 12 + Math.random() * 3
-        c.fillStyle = cols[Math.floor(Math.random() * cols.length)]
-        c.fillRect(px, py, 6, 6)
-        c.fillStyle = Math.random() > 0.5 ? '#c39274' : '#6a4634'
-        c.fillRect(px + 1, py - 3, 4, 4)
+    const cols = ['#c95b3a', '#d7d5c6', '#6b7788', '#d9b25f', '#286dc0', '#39558e', '#1e3454', '#b9c8dc', '#8f4f4c', '#2b5e46']
+    for (let row = 0; row < 20; row++) {
+      const y = row * 12.8
+      // Concrete step shadow
+      c.fillStyle = 'rgba(8,14,24,0.58)'
+      c.fillRect(0, y + 8, w, 4.8)
+      for (let x = 0; x < 128; x++) {
+        const px = x * 8
+        // Vertical concrete aisle every 16 seats
+        if (x % 16 === 0) {
+          c.fillStyle = '#253349'
+          c.fillRect(px, y, 6, 12.8)
+          continue
+        }
+        // ~18% empty muted seats for realism
+        if ((x * 31 + row * 17) % 11 < 2) {
+          c.fillStyle = '#233650'
+          c.fillRect(px + 1, y + 2, 5.5, 6)
+          continue
+        }
+        c.fillStyle = cols[(x * 13 + row * 7) % cols.length]
+        c.fillRect(px + 1, y + 3, 5.5, 5.5)
+        c.fillStyle = (x + row) % 2 ? '#b78566' : '#6c4734'
+        c.beginPath()
+        c.arc(px + 3.8, y + 1.8, 1.9, 0, Math.PI * 2)
+        c.fill()
       }
     }
-  }, [8, 1])
-  const lower = new T.Mesh(
-    new T.CylinderGeometry(70, 88, 11, 96, 1, true),
-    new T.MeshStandardMaterial({ map: crowd, side: T.BackSide, roughness: 0.9 }),
-  )
+  }, [10, 1])
+  const crowdMat = new T.MeshStandardMaterial({ map: crowd, side: T.BackSide, roughness: 0.92 })
+  const lower = new T.Mesh(new T.CylinderGeometry(70, 88, 11, 96, 1, true), crowdMat)
   lower.position.y = 6.5
   scene.add(lower)
-  const upper = new T.Mesh(
-    new T.CylinderGeometry(88, 104, 11, 96, 1, true),
-    new T.MeshStandardMaterial({ map: crowd, side: T.BackSide, roughness: 0.9 }),
+  const midRing = new T.Mesh(
+    new T.CylinderGeometry(87.2, 87.2, 1.8, 96, 1, true),
+    new T.MeshStandardMaterial({ color: 0x10233d, side: T.BackSide, roughness: 0.65 }),
   )
+  midRing.position.y = 12.4
+  scene.add(midRing)
+  const upper = new T.Mesh(new T.CylinderGeometry(88, 104, 11, 96, 1, true), crowdMat)
   upper.position.y = 18.5
   scene.add(upper)
-  const fascia = new T.Mesh(
-    new T.CylinderGeometry(105, 105, 2.2, 96, 1, true),
-    new T.MeshStandardMaterial({ color: 0x233a55, side: T.BackSide, roughness: 0.7 }),
+  const roof = new T.Mesh(
+    new T.CylinderGeometry(106, 94, 1.6, 96, 1, true),
+    new T.MeshStandardMaterial({ color: 0x182b44, side: T.DoubleSide, roughness: 0.55, metalness: 0.2 }),
   )
-  fascia.position.y = 25
-  scene.add(fascia)
+  roof.position.y = 25.2
+  scene.add(roof)
 
-  // Sky dome
-  const skyTex = canvasTexture(64, 512, (c, w, h) => {
-    const g = c.createLinearGradient(0, 0, 0, h)
-    g.addColorStop(0, '#0f3a78')
-    g.addColorStop(0.45, '#3f7cc4')
-    g.addColorStop(0.72, '#a8cdec')
-    g.addColorStop(1, '#e9f0ee')
-    c.fillStyle = g
-    c.fillRect(0, 0, w, h)
-  })
-  const dome = new T.Mesh(
-    new T.SphereGeometry(260, 32, 24),
-    new T.MeshBasicMaterial({ map: skyTex, side: T.BackSide, fog: false }),
-  )
+  // Dynamic Sky dome textures for Day / Dusk / Floodlit
+  const makeSky = (stops) =>
+    canvasTexture(64, 512, (c, w, h) => {
+      const g = c.createLinearGradient(0, 0, 0, h)
+      stops.forEach(([pos, col]) => g.addColorStop(pos, col))
+      c.fillStyle = g
+      c.fillRect(0, 0, w, h)
+    })
+  const skyTextures = [
+    makeSky([[0, '#0f3a78'], [0.45, '#3f7cc4'], [0.72, '#a8cdec'], [1, '#e9f0ee']]), // Day
+    makeSky([[0, '#1c2954'], [0.35, '#6a4b75'], [0.62, '#d47f56'], [0.82, '#f4bc7d'], [1, '#fae3ba']]), // Dusk
+    makeSky([[0, '#030814'], [0.45, '#0b1830'], [0.78, '#172b4b'], [1, '#263d5e']]), // Floodlit
+  ]
+  const domeMat = new T.MeshBasicMaterial({ map: skyTextures[0], side: T.BackSide, fog: false })
+  const dome = new T.Mesh(new T.SphereGeometry(260, 32, 24), domeMat)
   scene.add(dome)
 
-  // Floodlight pylons (simple)
-  const steel = new T.MeshStandardMaterial({ color: 0x9aa5b5, roughness: 0.5, metalness: 0.4 })
-  const glow = new T.MeshBasicMaterial({ color: 0xfff6da })
+  // Floodlight pylons with mood-reactive glow
+  const steel = new T.MeshStandardMaterial({ color: 0x8d9aae, roughness: 0.5, metalness: 0.4 })
+  const glowMat = new T.MeshBasicMaterial({ color: 0xe6edf5 })
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + Math.PI / 4
     const post = new T.Mesh(new T.CylinderGeometry(0.5, 0.9, 30, 8), steel)
     post.position.set(Math.sin(a) * 96, 15, Math.cos(a) * 96)
     scene.add(post)
-    const panel = new T.Mesh(new T.BoxGeometry(9, 4.2, 0.6), glow)
+    const panel = new T.Mesh(new T.BoxGeometry(9.6, 4.4, 0.6), glowMat)
     panel.position.set(Math.sin(a) * 96, 31, Math.cos(a) * 96)
     panel.lookAt(0, 1, 0)
     scene.add(panel)
+  }
+
+  return {
+    setLighting(modeIdx) {
+      const idx = ((modeIdx % 3) + 3) % 3
+      domeMat.map = skyTextures[idx]
+      domeMat.needsUpdate = true
+      glowMat.color.setHex(idx === 2 ? 0xffffff : idx === 1 ? 0xfff0c8 : 0xdbe6f2)
+      crowdMat.emissive.setHex(idx === 2 ? 0x0b1628 : 0x000000)
+      crowdMat.emissiveIntensity = idx === 2 ? 0.55 : 0
+    },
   }
 }

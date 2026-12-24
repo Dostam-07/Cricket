@@ -1522,7 +1522,8 @@ export function makeScene(container, initial = 'Balanced') {
       0,
       9.46 - u * 18.8 - (moving ? 0 : footPush * plant),
     )
-    non.root.position.set(-1.74 * g.arm + u * (1.74 * g.arm - 0.85), 0, -9.35 + u * 18.66)
+    const nonSide = -g.arm * (g.around ? -1 : 1)
+    non.root.position.set(1.74 * nonSide + u * (-1.74 * nonSide - 0.85), 0, -9.35 + u * 18.66)
     non.root.rotation.y = pi + bat.root.rotation.y
 
     const dt = clamp((time - lastDrawTime) || 0.016, 0, 0.08)
@@ -1720,12 +1721,27 @@ export function makeScene(container, initial = 'Balanced') {
             : isSixCeleb
               ? 'disappointed'
               : ''
+        const bInfo = g.bowler || {}
+        const bName = String(bInfo.name || '').toLowerCase()
+        const bSt = bInfo.style || 'pf'
+        const bHash = bName.split('').reduce((h, ch) => h + ch.charCodeAt(0), 0)
+        const bowlStyle =
+          /malinga|malingah|bumrah|boomrah|pathirana/.test(bName) ? 'sling'
+          : /lea|lee|starc|stark|akhtar|aktar|johnson|jonsen|archer|archar|nortje/.test(bName) ? 'express'
+          : /anderson|andersan|khan|khann|steyn|styne|cummins|kummins|hazlewood|hazelwood|vaas|pollock/.test(bName) ? 'roundarm'
+          : /kuldeep|shamsi|hogg|adams/.test(bName) ? 'chinaman'
+          : bSt === 'lws' ? 'chinaman'
+          : bSt === 'leg' ? 'legspin'
+          : bSt === 'sla' ? (bHash % 2 === 0 ? 'dart' : 'offspin')
+          : bSt === 'off' || bSt === 'ob' ? 'offspin'
+          : (['higharm', 'skiddy', 'express', 'windmill', 'roundarm', 'sling'][bHash % 6])
         player.pose({
           time,
           run: run ? (g.pace ? 1 : 0.7) : flight ? 0.56 : isWicketCeleb && phase !== 'result' ? 0.8 : 0,
           stride: run ? stridePhase(clock) : null,
           bowl: run && runP > 0.68 ? (runP - 0.68) * 1.9 : flight ? 0.57 + Math.min(0.64, fp * 1.2) : -1,
           pace: g.pace ? 1 : 0,
+          bowlStyle,
           celeb: bowlCeleb,
           celebPhase: cPhase,
         })

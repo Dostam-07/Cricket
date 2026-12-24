@@ -224,6 +224,7 @@ export class Player {
     run = 0,
     bowl = -1,
     pace = 1,
+    bowlStyle = '',
     swing = -1,
     clip = 'stance',
     clipTime = 0,
@@ -357,19 +358,42 @@ export class Player {
             : -0.21 - crouch - bend
     if (dive > 0) lean = -diveLean
     if (bowl >= 0 && !cMode) {
-      // Smooth athletic gather -> upright chest-on release -> balanced forward follow-through
-      lean = 0.05 * Math.sin(clamp(bowl / 0.57) * Math.PI) - (pace ? 0.28 : 0.18) * clamp((bowl - 0.56) * 2.1)
+      // 10 distinct authentic bowling actions:
+      // higharm, sling, skiddy, express, windmill, roundarm, offspin, legspin, chinaman, dart
+      const isSling = bowlStyle === 'sling'
+      const isLeg = bowlStyle === 'legspin'
+      const isOff = bowlStyle === 'offspin'
+      const isSkid = bowlStyle === 'skiddy'
+      const isExp = bowlStyle === 'express'
+      const isWind = bowlStyle === 'windmill'
+      const isRound = bowlStyle === 'roundarm'
+      const isChin = bowlStyle === 'chinaman'
+      const isDart = bowlStyle === 'dart'
+      const arch = isSling ? 0.02 : isExp ? 0.12 : isWind ? 0.1 : isLeg ? 0.09 : isChin ? 0.08 : isOff ? 0.06 : isDart ? 0.02 : isSkid ? 0.04 : isRound ? 0.05 : 0.05
+      const followLean = isExp ? 0.36 : isSkid ? 0.34 : isWind ? 0.3 : isSling ? 0.22 : isRound ? 0.26 : isLeg ? 0.24 : isChin ? 0.22 : isDart ? 0.25 : isOff ? 0.16 : pace ? 0.28 : 0.18
+      lean = arch * Math.sin(clamp(bowl / 0.57) * Math.PI) - followLean * clamp((bowl - 0.56) * 2.1)
     }
     let yaw = cMode
       ? (bat && cMode !== 'walkoff' ? cYaw : 0)
       : stance
-        ? -1.28 + a * (isBack ? 1.85 : 1.56)
+        ? clamp(-1.28 + a * (isBack ? 0.78 : 0.68), -1.65, -0.35)
         : move
           ? 0.28 * step
           : 0
     if (bowl >= 0 && !cMode) {
-      // Modest coil so bowler never turns his back toward the batter/camera
-      yaw = -(pace ? 0.3 : 0.2) * Math.sin(clamp(bowl / 0.62) * Math.PI) + 0.16 * clamp((bowl - 0.58) * 2.2)
+      // Modest coil per action so bowlers look distinct without ever turning their back
+      const coil = bowlStyle === 'sling' ? 0.42
+        : bowlStyle === 'legspin' ? 0.36
+        : bowlStyle === 'chinaman' ? 0.38
+        : bowlStyle === 'roundarm' ? 0.34
+        : bowlStyle === 'windmill' ? 0.32
+        : bowlStyle === 'express' ? 0.35
+        : bowlStyle === 'offspin' ? 0.24
+        : bowlStyle === 'skiddy' ? 0.18
+        : bowlStyle === 'dart' ? 0.16
+        : pace ? 0.3 : 0.2
+      const exit = bowlStyle === 'sling' ? 0.28 : bowlStyle === 'legspin' || bowlStyle === 'chinaman' ? 0.24 : 0.16
+      yaw = -coil * Math.sin(clamp(bowl / 0.62) * Math.PI) + exit * clamp((bowl - 0.58) * 2.2)
     }
 
     this.body.position.copy(hip)
@@ -583,10 +607,25 @@ export class Player {
       } else if (catchY >= 0) {
         hand = V(s * 0.067, clamp(catchY, 0.18, 2.02), -0.36)
       } else if (bowl >= 0) {
-        const phase = (bowl - 0.57) * (pace ? 5.2 : 4.3) + (s === 1 ? 0 : Math.PI - 0.35)
-        hand = shoulder.clone().add(
-          V(s * 0.16, (s === 1 ? 0.76 : 0.5) * Math.cos(phase), -(s === 1 ? 0.74 : 0.36) * Math.sin(phase)),
-        )
+        const isSling = bowlStyle === 'sling'
+        const isLeg = bowlStyle === 'legspin'
+        const isOff = bowlStyle === 'offspin'
+        const isSkid = bowlStyle === 'skiddy'
+        const isExp = bowlStyle === 'express'
+        const isWind = bowlStyle === 'windmill'
+        const isRound = bowlStyle === 'roundarm'
+        const isChin = bowlStyle === 'chinaman'
+        const isDart = bowlStyle === 'dart'
+        const rate = isSling ? 5.9 : isWind ? 6.6 : isExp ? 5.5 : isSkid ? 5.6 : isRound ? 5.1 : isDart ? 4.9 : isLeg ? 4.4 : isChin ? 4.6 : isOff ? 4.1 : pace ? 5.2 : 4.3
+        const phase = (bowl - 0.57) * rate + (s === 1 ? 0 : Math.PI - 0.35)
+        const armX = s === 1
+          ? (isSling ? 0.52 : isRound ? 0.36 : isChin ? 0.3 : isLeg ? 0.26 : isOff ? 0.18 : isExp ? 0.14 : 0.16)
+          : (s * (isSling ? 0.24 : isRound ? 0.22 : 0.16))
+        const armY = s === 1
+          ? (isSling ? 0.42 : isRound ? 0.62 : isExp ? 0.84 : isWind ? 0.82 : isLeg ? 0.78 : isChin ? 0.76 : isDart ? 0.66 : isOff ? 0.72 : 0.76)
+          : (isLeg || isChin ? 0.58 : isExp ? 0.56 : 0.5)
+        const armZ = s === 1 ? (isSling ? 0.82 : isExp ? 0.8 : isSkid ? 0.7 : isDart ? 0.68 : 0.74) : 0.36
+        hand = shoulder.clone().add(V(armX, armY * Math.cos(phase), -armZ * Math.sin(phase)))
       }
 
       let elbow = hand.clone().lerp(shoulder, 0.49)

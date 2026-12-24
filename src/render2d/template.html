@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Powerplay 2D Fallback</title>
+    <link rel="stylesheet" href="2d.css" />
+  </head>
+  <body>
+    <header id="hud">
+      <div class="brand"><strong>POWERPLAY 2D</strong><span>Canvas Fallback · Core Engine</span></div>
+      <div id="score">IND 0/0 · 0.0 / 2 OV</div>
+      <div id="modeTag">BATTING</div>
+    </header>
+    <main id="wrap">
+      <canvas id="c" width="1280" height="720"></canvas>
+      <div id="meter"><div id="green"></div><b id="needle"></b></div>
+      <div id="msg">Press Enter to face ball · Arrows aim · S play · Shift+S loft · D run · R reset</div>
+    </main>
+    <footer id="bar">
+      <button id="btnRole">Switch: Bowl</button>
+      <button id="btnAction" class="primary">Enter · Start Ball</button>
+      <button id="btnHit">S · Play Shot</button>
+      <button id="btnLoft">Shift+S · Loft</button>
+      <button id="btnRun">D · Run</button>
+      <button id="btnReset">R · New Match</button>
+    </footer>
+    <script src="app.js" defer></script>
+  </body>
+</html>

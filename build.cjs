@@ -91,3 +91,18 @@ for (const lod of ['lod0', 'lod1', 'lod2']) {
   if (fs.existsSync(src)) fs.copyFileSync(src, 'dist-hd/assets/player-' + lod + '.glb')
 }
 console.log(`Built dist-hd/ (app.js ${kb('dist-hd/app.js')}, player-lod0.glb ${kb('dist-hd/assets/player-lod0.glb')})`)
+
+// 5. Canvas 2D fallback build (render-2d -> dist-2d/) — zero WebGL required.
+ensure('dist-2d')
+const r2d = esbuild.buildSync({
+  entryPoints: ['src/render2d/main.js'],
+  bundle: true,
+  minify: true,
+  write: false,
+  target: 'es2020',
+  legalComments: 'none',
+}).outputFiles[0].text
+fs.writeFileSync('dist-2d/app.js', r2d)
+fs.writeFileSync('dist-2d/2d.css', read('src/render2d/2d.css'))
+fs.writeFileSync('dist-2d/index.html', read('src/render2d/template.html'))
+console.log(`Built dist-2d/ (app.js ${kb('dist-2d/app.js')})`)

@@ -25,16 +25,27 @@ export function defaultColours(o = {}) {
   ]
 }
 
-export function instantiate(template, colours = defaultColours(), { withBat = true } = {}) {
+export function instantiate(template, colours = defaultColours(), { withBat = true, withHelmet = true } = {}) {
   const root = clone(template.scene)
   const meshes = []
   root.traverse((o) => {
     if (!o.isSkinnedMesh) return
     meshes.push(o)
     o.material = o.material.clone()
-    const idx = SLOT[o.material.name]
+    const matName = o.material.name
+    const idx = SLOT[matName]
     if (idx !== undefined && colours[idx] !== undefined) o.material.color.setHex(colours[idx])
-    if (!withBat && o.material.name === 'willow') o.visible = false
+    // Physically sensible matte roughness & low metalness so PMREM reflections stay natural
+    o.material.metalness = matName === 'helmet' ? 0.12 : matName === 'boots' ? 0.08 : 0.0
+    o.material.roughness =
+      matName === 'helmet' ? 0.34
+      : matName === 'boots' ? 0.46
+      : matName === 'willow' ? 0.54
+      : matName === 'skin' ? 0.72
+      : 0.86
+    o.material.envMapIntensity = matName === 'helmet' ? 0.75 : matName === 'boots' ? 0.45 : 0.28
+    if (!withBat && matName === 'willow') o.visible = false
+    if (!withHelmet && matName === 'helmet') o.visible = false
     o.castShadow = true
     o.receiveShadow = true
     o.frustumCulled = false

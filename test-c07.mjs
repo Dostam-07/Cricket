@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { batterTrait, bowlerTrait, pressureLabel, dlsParTarget } from './src/traits.js'
+import { batterTrait, bowlerTrait, pressureLabel, dlsParTarget } from './src/core/traits.js'
 import {
   venues,
   pitchTypes,
@@ -22,16 +22,16 @@ import {
   windLabel,
   innings,
   record,
-} from './src/cricket.js'
+} from './src/core/cricket.js'
 import { manhattanChart, wormChart, hawkEyeBadge, wagonWheel, miniShotWheel, miniOverPitchMap, overRecapCard, confLabel, staminaLabel, throwInset } from './src/broadcast.js'
-import { newLeague, recordLeagueMatch, standings, orangeCap, purpleCap, leagueHtml } from './src/league.js'
-import { parodyName, parodyPlayers } from './src/parody.js'
-import { newCabinet, recordTrophy, potmCardHtml, cabinetHtml } from './src/awards.js'
-import { newHighlights, recordHighlight, highlightsHudHtml } from './src/highlights.js'
-import { settle } from './src/running.js'
+import { newLeague, recordLeagueMatch, standings, orangeCap, purpleCap, leagueHtml } from './src/core/league.js'
+import { parodyName, parodyPlayers } from './src/core/parody.js'
+import { newCabinet, recordTrophy, potmCardHtml, cabinetHtml } from './src/core/awards.js'
+import { newHighlights, recordHighlight, highlightsHudHtml } from './src/core/highlights.js'
+import { settle } from './src/core/running.js'
 import { shotFor } from './src/director.js'
-import { batCameras, bowlCameras, getCamPreset, defaultCamPrefs } from './src/cameras.js'
-import { buildUp, announceToss, announceBreak, announceResult, describe } from './src/commentary.js'
+import { batCameras, bowlCameras, getCamPreset, defaultCamPrefs } from './src/core/cameras.js'
+import { buildUp, announceToss, announceBreak, announceResult, describe } from './src/core/commentary.js'
 import { speak, toggleVoice, voiceEnabled } from './src/voice.js'
 
 test('pitch conditions measurably alter swing, seam and spin', () => {
@@ -212,7 +212,7 @@ test('match-progress commentary reacts to toss, hat-trick, milestones, Powerplay
 })
 
 test('upgraded physics: continuous late-swing derivative, pace transfer, spin RPM, and surface friction', async () => {
-  const { trace } = await import('./src/cricket.js')
+  const { trace } = await import('./src/core/cricket.js')
   const fixed = Math.random
   Math.random = () => 0.5
   try {
@@ -247,7 +247,7 @@ test('upgraded physics: continuous late-swing derivative, pace transfer, spin RP
 })
 
 test('byes past keeper stay live and do not charge bowler runs', async () => {
-  const { settle, newRun } = await import('./src/running.js')
+  const { settle, newRun } = await import('./src/core/running.js')
   const byeBall = delivery({ mode: 0, line: 0.78, length: 6, pitchType: 'normal' })
   const res = resolve({ ...byeBall, at: [0.82, 0.6, 8.84], byes: true }, null, 1)
   assert.equal(res.byes, true)
@@ -267,7 +267,7 @@ test('byes past keeper stay live and do not charge bowler runs', async () => {
 })
 
 test('overthrows extend play past the throw and allow extra runs', async () => {
-  const { trace } = await import('./src/cricket.js')
+  const { trace } = await import('./src/core/cricket.js')
   const res = trace([0, 0.45, 8.84], 0.62, 0.05, 24, 0, 'normal', {
     forceOverthrow: true,
     forceOverthrowBoundary: true,
@@ -298,7 +298,7 @@ test('wagonWheel mirrors identically to screen/radar direction', () => {
 })
 
 test('clean misses reach the keeper and boundaries carry past the rope without freezing', async () => {
-  const { trace } = await import('./src/cricket.js')
+  const { trace } = await import('./src/core/cricket.js')
   // Beaten ball carries past keeper gloves (z = 14.0) without stopping short
   const missBall = delivery({ mode: 0, line: 0.48, length: 6 })
   const miss = resolve(missBall, null, 1)
@@ -533,8 +533,8 @@ test('player traits, bowling pressure streak, side-aware wear, and DLS helper wo
 })
 
 test('persistent career leaderboard and trait/pressure bonuses integrate cleanly', async () => {
-  const { newCareer, recordCareerMatch, careerHtml } = await import('./src/awards.js')
-  const { contactModel } = await import('./src/cricket.js')
+  const { newCareer, recordCareerMatch, careerHtml } = await import('./src/core/awards.js')
+  const { contactModel } = await import('./src/core/cricket.js')
   const car = newCareer()
   const inn0 = innings(0)
   inn0.batters[0].runs = 42

@@ -2,8 +2,8 @@ import * as T from 'three'
 import { dress } from './rig.js'
 import { shirtFront } from './shirt.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { clamp } from './cricket.js'
-import { strikePose } from './physics.js'
+import { clamp } from './core/cricket.js'
+import { strikePose } from './core/physics.js'
 
 const V = (x, y, z) => new T.Vector3(x, y, z),
   up = V(0, 1, 0),

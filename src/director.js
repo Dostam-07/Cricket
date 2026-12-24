@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from 'three'
-import { clamp } from './cricket.js'
-import { sprintDistance } from './physics.js'
+import { clamp } from './core/cricket.js'
+import { sprintDistance } from './core/physics.js'
 
 // Projection is a broadcast graphic, independent of the recorded rebound.
 export const reviewProgress = post => clamp((post - 0.16) / 0.28)

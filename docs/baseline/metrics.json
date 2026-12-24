@@ -1,0 +1,121 @@
+{
+  "captured": "2026-12-24T17:46:49.938Z",
+  "renderer": "SwiftShader (headless Chrome, CPU WebGL)",
+  "file": "Powerplay-International.html",
+  "sizes": {
+    "standaloneHtml": 6877,
+    "distIndex": 11,
+    "distCss": 99,
+    "distJs": 3616,
+    "playerGlb": 90,
+    "pavilionGlb": 36,
+    "standsPng": 49
+  },
+  "tiers": [
+    {
+      "tier": "Eco",
+      "frameMs": 2.85,
+      "readyStats": {
+        "calls": 230,
+        "triangles": 120018,
+        "lines": 0,
+        "points": 96,
+        "geometries": 167,
+        "textures": 53,
+        "programs": 18,
+        "profile": "Eco",
+        "pixelRatio": 0.741,
+        "buffer": [
+          1012,
+          569
+        ]
+      },
+      "flightStats": {
+        "calls": 174,
+        "triangles": 99876,
+        "lines": 7,
+        "points": 96,
+        "geometries": 184,
+        "textures": 55,
+        "programs": 20,
+        "profile": "Eco",
+        "pixelRatio": 0.741,
+        "buffer": [
+          1012,
+          569
+        ]
+      },
+      "errors": []
+    },
+    {
+      "tier": "Balanced",
+      "frameMs": 7.6,
+      "readyStats": {
+        "calls": 38,
+        "triangles": 37842,
+        "lines": 0,
+        "points": 0,
+        "geometries": 167,
+        "textures": 54,
+        "programs": 22,
+        "profile": "Balanced",
+        "pixelRatio": 1,
+        "buffer": [
+          1366,
+          768
+        ]
+      },
+      "flightStats": {
+        "calls": 64,
+        "triangles": 54396,
+        "lines": 7,
+        "points": 0,
+        "geometries": 185,
+        "textures": 56,
+        "programs": 24,
+        "profile": "Balanced",
+        "pixelRatio": 1,
+        "buffer": [
+          1366,
+          768
+        ]
+      },
+      "errors": []
+    },
+    {
+      "tier": "Cinematic",
+      "frameMs": 16.84,
+      "readyStats": {
+        "calls": 233,
+        "triangles": 117976,
+        "lines": 140,
+        "points": 0,
+        "geometries": 169,
+        "textures": 56,
+        "programs": 36,
+        "profile": "Cinematic",
+        "pixelRatio": 1,
+        "buffer": [
+          1366,
+          768
+        ]
+      },
+      "flightStats": {
+        "calls": 153,
+        "triangles": 85378,
+        "lines": 147,
+        "points": 0,
+        "geometries": 187,
+        "textures": 58,
+        "programs": 41,
+        "profile": "Cinematic",
+        "pixelRatio": 1,
+        "buffer": [
+          1366,
+          768
+        ]
+      },
+      "errors": []
+    }
+  ]
+}

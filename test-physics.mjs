@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { delivery, resolve, trace, decisionTime, pitchTypes, venues, innings, record } from './src/cricket.js'
-import { wicketZ, floorY, gravity, bounceHeight, planThrow, strikePose, hitsWicket } from './src/physics.js'
-import { newRun, advance, callRun, runnerAt, settle } from './src/running.js'
+import { delivery, resolve, trace, decisionTime, pitchTypes, venues, innings, record } from './src/core/cricket.js'
+import { wicketZ, floorY, gravity, bounceHeight, planThrow, strikePose, hitsWicket } from './src/core/physics.js'
+import { newRun, advance, callRun, runnerAt, settle } from './src/core/running.js'
 
 const near = (x,y,eps=1e-7) => assert.ok(Math.abs(x-y)<eps, x+' vs '+y)
 const radial = ([x,,z]) => Math.hypot(x,z)

@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { innings, record, done, wicketLimit, fieldingRule } from './src/cricket.js'
+import { innings, record, done, wicketLimit, fieldingRule } from './src/core/cricket.js'
 import { teams } from './src/squads.js'
-import { superOverPlan, superInnings } from './src/superOver.js'
-import { simulateMatch } from './src/simulation.js'
+import { superOverPlan, superInnings } from './src/core/superOver.js'
+import { simulateMatch } from './src/core/simulation.js'
 
 const team = side => teams[side]
 function tied(first=0) {

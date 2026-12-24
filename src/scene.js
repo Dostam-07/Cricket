@@ -1,16 +1,16 @@
-import { ballRadius, wicketZ, stumpSpacing, stumpRadius, keeperZ, gravity } from './physics.js'
-import { reviewFrame } from './review.js'
+import { ballRadius, wicketZ, stumpSpacing, stumpRadius, keeperZ, gravity } from './core/physics.js'
+import { reviewFrame } from './core/review.js'
 import * as T from 'three'
 import { profiles, renderRatio } from './graphics.js'
-import { runnerAt } from './running.js'
+import { runnerAt } from './core/running.js'
 import { television } from './television.js'
 import { DeliveryTape, shotFor, reviewProgress, chaseMotion } from './director.js'
-import { stridePhase, strokePhase } from './feel.js'
-import { strokeFit, contactModel } from './cricket.js'
+import { stridePhase, strokePhase } from './core/feel.js'
+import { strokeFit, contactModel } from './core/cricket.js'
 import { buildStadiumReplica } from './stadiums.js'
 import { Player } from './actors.js'
-import { decisionTime, gatherSeconds, lengthZone, field, clamp, strikerZ, venues, pitchTypes, weathers, wicketPatch, inWicketPatch } from './cricket.js'
-import { getCamPreset } from './cameras.js'
+import { decisionTime, gatherSeconds, lengthZone, field, clamp, strikerZ, venues, pitchTypes, weathers, wicketPatch, inWicketPatch } from './core/cricket.js'
+import { getCamPreset } from './core/cameras.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 const v = (...a) => new T.Vector3(...a),
@@ -2175,5 +2175,26 @@ export function makeScene(container, initial = 'Balanced') {
     return ray.ray.intersectPlane(new T.Plane(v(0, 1, 0), 0), v())
   }
 
-  return { draw, roster, pick, lighting, setVenue, setWeather, graphics, setToss, setCeremony }
+  // Renderer statistics for the baseline/benchmark harness (renderer.info resets per frame).
+  function stats() {
+    const r = renderer.info.render
+    const name = Object.keys(profiles).find((k) => profiles[k] === profile) || 'Custom'
+    // Cinematic renders the scene into a post-processing target, then draws a full-screen quad;
+    // renderer.info only reports the last pass, so use the captured scene pass for the counts.
+    const post = name === 'Cinematic' && postFX && postFX.stats ? postFX.stats() : null
+    return {
+      calls: post ? post.calls + 1 : r.calls,
+      triangles: post ? post.triangles : r.triangles,
+      lines: r.lines,
+      points: r.points,
+      geometries: renderer.info.memory.geometries,
+      textures: renderer.info.memory.textures,
+      programs: renderer.info.programs ? renderer.info.programs.length : 0,
+      profile: name,
+      pixelRatio: Number(renderer.getPixelRatio().toFixed(3)),
+      buffer: [renderer.domElement.width, renderer.domElement.height],
+    }
+  }
+
+  return { draw, roster, pick, lighting, setVenue, setWeather, graphics, setToss, setCeremony, stats }
 }

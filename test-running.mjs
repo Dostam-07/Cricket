@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { newRun, callRun, advance, settle, runnerAt, diveRun } from './src/running.js'
+import { newRun, callRun, advance, settle, runnerAt, diveRun } from './src/core/running.js'
 import { overRecapCard } from './src/broadcast.js'
-import { innings, record, done, resolve, delivery } from './src/cricket.js'
+import { innings, record, done, resolve, delivery } from './src/core/cricket.js'
 
 function play(times, returnTime, needed) {
   const r = newRun(),

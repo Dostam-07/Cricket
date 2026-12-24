@@ -9,7 +9,7 @@ import {
   done,
   overText,
   computerShot,
-} from './src/cricket.js'
+} from './src/core/cricket.js'
 
 test('a single changes strike, an over changes ends, a wicket brings in the next batter', () => {
   const s = innings(0)

@@ -82,6 +82,8 @@ const { chromium } = require('playwright-core'),
         if (q('#pmToss')) q('#pmToss').click()
         if (q('#woGo')) q('#woGo').click()
         window.callHeads()
+        // The 3D coin flip resolves over the next ~1.75 s of driven frames.
+        for (let i = 0; i < 90 && !q('#tossBat') && !q('#tossStart'); i++) drive(1, 30)
         if (q('#tossBat')) q('#tossBat').click()
         else if (q('#tossStart')) q('#tossStart').click()
         if (q('#wtSkip')) q('#wtSkip').click()

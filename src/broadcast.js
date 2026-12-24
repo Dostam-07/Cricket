@@ -1,6 +1,6 @@
-import { overText, done } from './cricket.js'
-import { evidenceRows } from './review.js'
-import { batterTrait, bowlerTrait, pressureLabel } from './traits.js'
+import { overText, done } from './core/cricket.js'
+import { evidenceRows } from './core/review.js'
+import { batterTrait, bowlerTrait, pressureLabel } from './core/traits.js'
 
 export function scoreContext(s, limit, target, test) {
   const fall = s.fow?.at(-1)

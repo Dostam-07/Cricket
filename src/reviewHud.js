@@ -1,4 +1,4 @@
-import { challengeSeconds, evidenceSeconds, evidenceRows } from './review.js'
+import { challengeSeconds, evidenceSeconds, evidenceRows } from './core/review.js'
 
 const verdict = out => '<strong class="' + (out ? 'out' : 'safe') + '">' + (out ? 'OUT' : 'NOT OUT') + '</strong>'
 

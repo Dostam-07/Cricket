@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {teams,bowlOrder,orderTeam,bowlingNames} from './src/squads.js'
-import {delivery} from './src/cricket.js'
+import {delivery} from './src/core/cricket.js'
 test('the 47 archive teams have complete rosters, a keeper, bowling options and a kit',()=>{
  assert.equal(teams.length,47)
  assert.equal(teams.reduce((sum,t)=>sum+t.squad.length,0),843)

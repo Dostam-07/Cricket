@@ -1,3 +1,4 @@
+import { coreRandom } from './rng.js'
 import { gravity, floorY, halfWidth, inLine, hitsWicket, wicketZ, keeperZ, bounceHeight, sprintDistance, toRope, planThrow } from './physics.js'
 import { batterTrait, bowlerTrait } from './traits.js'
 
@@ -37,7 +38,7 @@ export const weatherNames = Object.keys(weathers)
 const windDirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
 const windArrows = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖']
 
-export function rollWeather(venueId = 'lords', random = Math.random) {
+export function rollWeather(venueId = 'lords', random = coreRandom) {
   const pool = venueId === 'lords' || venueId === 'newlands'
     ? ['overcast', 'breezy', 'clear', 'humid', 'overcast']
     : venueId === 'wankhede' || venueId === 'eden'
@@ -568,7 +569,7 @@ export function delivery({
       (bowler?.star ? 2 : 0) -
       (bowler && bowler.role !== 'bowl' ? 6 : 0) -
       Math.abs(error) * 9 +
-      Math.random() * 5) *
+      coreRandom() * 5) *
     fatigue
 
   const targetLen =
@@ -815,7 +816,7 @@ export function resolve(ball, shot, level) {
       const byeDist = toRope(at[0], strikerZ, dx, dz, rope)
       const speed = clamp((ball.speed || 120) * 0.155, 14, 21)
       const four = ball.byes === 'four' || Math.abs(at[0]) > 0.72 || at[1] > 1.4
-      const distance = four ? byeDist : Math.min(byeDist - 8, 26 + Math.random()*14)
+      const distance = four ? byeDist : Math.min(byeDist - 8, 26 + coreRandom()*14)
       const drag = four ? 1.45 : speed*speed/(2*distance)
       const travel = 2*distance/(speed + Math.sqrt(Math.max(0,speed*speed-2*drag*distance)))
       const position = time => {
@@ -909,7 +910,7 @@ export function resolve(ball, shot, level) {
   if ((quality < 0.16 || (nick && quality < 0.35)) && !block) {
     // Thin deflections can carry straight through to the gloves. Let the
     // ordinary trajectory and reach tests decide if the keeper takes it.
-    angle = Math.sign(angle || 1) * (2.02 + Math.random() * 1.12)
+    angle = Math.sign(angle || 1) * (2.02 + coreRandom() * 1.12)
     edged = true
     sliceSpin = Math.sign(angle) * 2.2
   } else if (nick) {
@@ -918,8 +919,8 @@ export function resolve(ball, shot, level) {
     sliceSpin = Math.sign(angle) * 1.35
   } else if (quality < 0.3 && (loft || cross) && !block && !style) {
     topEdge = true
-    angle += (Math.random() - 0.5) * 0.45
-    sliceSpin = (Math.random() - 0.5) * 1.8
+    angle += (coreRandom() - 0.5) * 0.45
+    sliceSpin = (coreRandom() - 0.5) * 1.8
   }
 
   const angleUp = block
@@ -933,9 +934,9 @@ export function resolve(ball, shot, level) {
           : style === 'reverse'
             ? (loft ? 0.54 : 0.12)
             : topEdge
-              ? 0.92 + Math.random() * 0.24
+              ? 0.92 + coreRandom() * 0.24
               : edged
-                ? (Math.abs(angle) > 2.92 ? 0.035 : 0.34) + Math.random() * 0.22
+                ? (Math.abs(angle) > 2.92 ? 0.035 : 0.34) + coreRandom() * 0.22
                 : loft
                   ? 0.48 + (0.88 - quality) * 0.5
                   : quality < 0.26
@@ -1149,13 +1150,13 @@ export function trace(at, angle, elevation, speed, spinRate = 0, surface = 'norm
   const landing = incoming(firstBounce)
   const carry = Math.hypot(landing[0]-at[0], landing[2]-at[2])
   const throwing = fielder >= 0 && !out && throwDist > 5
-  const overthrow = throwing && (opts.forceOverthrow ?? (throwDist > 16 && Math.random() < 0.14))
-  const deflection = overthrow ? (Math.random()-0.5)*0.25 : 0
-  const overthrowBoundary = overthrow && (opts.forceOverthrowBoundary ?? Math.random() < 0.45)
+  const overthrow = throwing && (opts.forceOverthrow ?? (throwDist > 16 && coreRandom() < 0.14))
+  const deflection = overthrow ? (coreRandom()-0.5)*0.25 : 0
+  const overthrowBoundary = overthrow && (opts.forceOverthrowBoundary ?? coreRandom() < 0.45)
   const result = {
     runs, baseRuns:runs, out, duration:pickup, pickup, fielder, diving, throwing,
     firstBounce, position:incoming, incoming, radius:rope, releaseTime:pickup+gatherSeconds(),
-    overthrow, overthrowBoundary, deflection, extraDistance:overthrow && !overthrowBoundary ? 22+Math.random()*14 : 0,
+    overthrow, overthrowBoundary, deflection, extraDistance:overthrow && !overthrowBoundary ? 22+coreRandom()*14 : 0,
     extended:Number.isFinite(crossing) || overthrow, endTime, distance:Math.round(runs === 6 ? carry : maxDist),
   }
   if (throwing) {
@@ -1221,7 +1222,7 @@ export function decisionTime(result) {
   return result.duration
 }
 
-export function computerDelivery(pace, hand, ballsLeft, required, random = Math.random) {
+export function computerDelivery(pace, hand, ballsLeft, required, random = coreRandom) {
   const pressure = ballsLeft <= 12 || required > 10
   const plan = !pace ? [0, 0, 0, 1, 1, 2, 3, 4, 5, 6, 7]
     : pressure ? [4, 4, 3, 6, 0, 2, 7, 1, 5] : [0, 0, 1, 2, 2, 3, 4, 5, 6, 7]
@@ -1255,7 +1256,7 @@ export function computerShot(ball, error, level, repeat, required, context = {})
   const spread =
     ([0.251, 0.191, 0.166][level] + danger - Math.min(0.08, repeat * 0.022) - Math.abs(error) * 0.065) *
     (1.24 - 0.48 * clamp(ball.conf ?? 0.4, 0.15, 1))
-  const { wickets = 0, ballsLeft = 60, random = Math.random } = context
+  const { wickets = 0, ballsLeft = 60, random = coreRandom } = context
   const urgency = clamp((required - 5) / 10)
   const risk = ball.freeHit || ball.noBall ? 0.88
     : clamp(0.24 + urgency * 0.48 + (ballsLeft <= 6 ? 0.17 : 0) - (ballsLeft > 12 ? wickets * 0.021 : 0), 0.12, 0.89)

@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { innings, record, delivery, computerDelivery, resolve } from './src/cricket.js'
-import { appealFor, startReview, decideReview, reviewFrame, evidenceRows } from './src/review.js'
-import { newRun, callRun, advance, settle } from './src/running.js'
+import { innings, record, delivery, computerDelivery, resolve } from './src/core/cricket.js'
+import { appealFor, startReview, decideReview, reviewFrame, evidenceRows } from './src/core/review.js'
+import { newRun, callRun, advance, settle } from './src/core/running.js'
 import { shotFor } from './src/director.js'
 
 const ball = { bounce:6, x:0, at:[0.3,0.47,8.84], pos:t => [0,0.3,9*t] }

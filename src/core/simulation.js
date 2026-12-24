@@ -1,6 +1,7 @@
+import { coreRandom } from './rng.js'
 // Instant CPU-vs-CPU matches for tournament rounds the player is not involved in.
 import { innings, record, done, delivery, computerShot, resolve } from './cricket.js'
-import { bowlOrder } from './squads.js'
+import { bowlOrder } from '../squads.js'
 import { superOverPlan, superInnings } from './superOver.js'
 
 export function simulateInnings(batTeam, bowlTeam, limit, target, level = 1, s = innings(0)) {
@@ -16,17 +17,17 @@ export function simulateInnings(batTeam, bowlTeam, limit, target, level = 1, s =
     }
     const batter = batTeam.xi[s.striker]
     const d = delivery({
-      mode: Math.floor(Math.random() * 3),
-      line: (Math.random() - 0.5) * 0.61,
-      length: 2 + Math.random() * 6,
-      side: Math.random() > 0.5 ? 1 : -1,
+      mode: Math.floor(coreRandom() * 3),
+      line: (coreRandom() - 0.5) * 0.61,
+      length: 2 + coreRandom() * 6,
+      side: coreRandom() > 0.5 ? 1 : -1,
       bowler: bowlTeam.xi[bowler],
       batter,
       conf: s.batters[s.striker].conf,
       wear: s.wear,
       freeHit: s.freeHit,
     })
-    const error = (Math.random() * 2 - 1) * 0.62
+    const error = (coreRandom() * 2 - 1) * 0.62
     const shot = computerShot(
       d,
       error,

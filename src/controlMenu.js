@@ -1,4 +1,4 @@
-import { groups, allowed, defaults, keyName, remap } from './controls.js'
+import { groups, allowed, defaults, keyName, remap } from './core/controls.js'
 
 export function controlMenu(modal, keys, purist, inPlay, commit, back) {
   const rows = Object.entries(groups).map(([group,items]) =>

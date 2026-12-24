@@ -3,7 +3,7 @@ import { Object3D } from 'three'
 import { readFileSync } from 'node:fs'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { scoreContext } from './src/broadcast.js'
-import { impactHold, releaseModel, strideTap, strides, crowdBed } from './src/feel.js'
+import { impactHold, releaseModel, strideTap, strides, crowdBed } from './src/core/feel.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -22,10 +22,10 @@ import {
   trace,
   innings,
   record,
-} from './src/cricket.js'
+} from './src/core/cricket.js'
 import { graphicsPolicy, profiles, renderRatio } from './src/graphics.js'
 import { wagonWheel, pitchMap } from './src/broadcast.js'
-import { describe, direction } from './src/commentary.js'
+import { describe, direction } from './src/core/commentary.js'
 
 test('field presets place eleven fielders inside the rope and update the shared array in place', () => {
   const original = field
@@ -148,7 +148,7 @@ test('the main and supporting fielders stop on pickup or at their support positi
 
 test('CPU-vs-CPU tournament simulation produces a winner and valid scores', async () => {
   const { teams } = await import('./src/squads.js')
-  const { simulateMatch } = await import('./src/simulation.js')
+  const { simulateMatch } = await import('./src/core/simulation.js')
   const r = simulateMatch(teams[0], teams[1], 12, 1)
   assert.ok(r.first.score >= 0 && r.second.score >= 0)
   assert.ok(r.first.balls <= 12 && r.second.balls <= 12)

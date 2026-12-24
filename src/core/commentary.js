@@ -1,5 +1,6 @@
+import { coreRandom } from './rng.js'
 // Cricket 07 style text commentary. Lines are chosen from pools so repeat viewings stay fresh.
-const pick = (list) => list[Math.floor(Math.random() * list.length)]
+const pick = (list) => list[Math.floor(coreRandom() * list.length)]
 
 // Where did the ball go? Angles are radians: 0 is straight, positive is the off side for a right-hander.
 export function direction(angle = 0, hand = 1) {
@@ -26,7 +27,7 @@ const PRAISE = {
 
 function timing(res) {
   const p = PRAISE[res.feedback] || []
-  return p.length && Math.random() < 0.55 ? pick(p) + ' ' : ''
+  return p.length && coreRandom() < 0.55 ? pick(p) + ' ' : ''
 }
 
 // Build the post-delivery commentary from the live match state.

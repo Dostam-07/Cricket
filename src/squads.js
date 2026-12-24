@@ -1,6 +1,6 @@
 import packs from './squads.json' with {type:'json'}
-import {teams as original} from './data.js'
-import { parodyName } from './parody.js'
+import {teams as original} from './core/data.js'
+import { parodyName } from './core/parody.js'
 
 export const bowlingNames={pf:'Right-arm pace',pl:'Left-arm pace',sla:'Left-arm orthodox',leg:'Leg spin',off:'Off spin',lws:'Left-arm wrist spin','-':'—'}
 export const roles={bat:'Batter',bowl:'Bowler',ar:'All-rounder',wk:'Keeper'}

@@ -54,6 +54,7 @@ export function television(renderer) {
       }
     `,
   })
+  let lastScene = { calls: 0, triangles: 0 }
   const quad = new T.Mesh(new T.PlaneGeometry(2,2),material)
   quad.frustumCulled = false
   const screen = new T.OrthographicCamera(-1,1,1,-1,0,1)
@@ -68,9 +69,11 @@ export function television(renderer) {
         const gl = renderer.getContext()
         if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('Incomplete render target')
         renderer.render(scene,camera)
+        lastScene = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }
       } finally { renderer.setRenderTarget(null) }
       renderer.render(quad,screen)
     },
+    stats: () => lastScene,
     dispose() {
       target.dispose()
       quad.geometry.dispose()

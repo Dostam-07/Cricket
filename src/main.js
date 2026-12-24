@@ -1,17 +1,17 @@
-import { planThrow } from './physics.js'
-import { bindings, logicalKey, hint as formatKey, keyName, flightDuration, footChoice } from './controls.js'
+import { planThrow } from './core/physics.js'
+import { bindings, logicalKey, hint as formatKey, keyName, flightDuration, footChoice } from './core/controls.js'
 import { controlMenu } from './controlMenu.js'
-import { appealFor, startReview, decideReview, challengeSeconds, evidenceSeconds } from './review.js'
+import { appealFor, startReview, decideReview, challengeSeconds, evidenceSeconds } from './core/review.js'
 import { drawReview } from './reviewHud.js'
-import { superInnings, superOverPlan } from './superOver.js'
+import { superInnings, superOverPlan } from './core/superOver.js'
 import { superOverHud } from './superOverHud.js'
-import { strides, strideTap, releaseAt, releaseModel, impactHold, crowdBed } from './feel.js'
-import { newRun, advance, settle, callRun, diveRun } from './running.js'
+import { strides, strideTap, releaseAt, releaseModel, impactHold, crowdBed } from './core/feel.js'
+import { newRun, advance, settle, callRun, diveRun } from './core/running.js'
 import { scoreboard, inset, throwInset, overRecapCard, miniShotWheel, wagonWheel, pitchMap, manhattanChart, wormChart, hawkEyeBadge } from './broadcast.js'
-import { batCameras, bowlCameras, getCamPreset, defaultCamPrefs } from './cameras.js'
+import { batCameras, bowlCameras, getCamPreset, defaultCamPrefs } from './core/cameras.js'
 import {teams,selectionScreen,orderTeam,bowlOrder,isPace,bowlingNames,roles} from './squads.js'
 import {pollPads} from './pad.js'
-import { icon } from './data.js'
+import { icon } from './core/data.js'
 import { venueSilhouette } from './stadiums.js'
 import {
   delivery,
@@ -53,15 +53,15 @@ import {
   done,
   wicketLimit,
   overText,
-} from './cricket.js'
-import { describe, buildUp, milestone, announceToss, announceBreak, announceResult } from './commentary.js'
+} from './core/cricket.js'
+import { describe, buildUp, milestone, announceToss, announceBreak, announceResult } from './core/commentary.js'
 import { initVoice, speak, stopSpeech, toggleVoice, setVoiceEnabled, voiceEnabled, umpireCall } from './voice.js'
-import { newLeague, recordLeagueMatch, leagueHtml } from './league.js'
-import { potmCardHtml, recordTrophy, cabinetHtml, newCabinet, newCareer, recordCareerMatch, careerHtml } from './awards.js'
-import { dlsParTarget } from './traits.js'
-import { newHighlights, recordHighlight, highlightsHudHtml } from './highlights.js'
+import { newLeague, recordLeagueMatch, leagueHtml } from './core/league.js'
+import { potmCardHtml, recordTrophy, cabinetHtml, newCabinet, newCareer, recordCareerMatch, careerHtml } from './core/awards.js'
+import { dlsParTarget } from './core/traits.js'
+import { newHighlights, recordHighlight, highlightsHudHtml } from './core/highlights.js'
 import { net, defaultWsUrl } from './net.js'
-import { simulateMatch } from './simulation.js'
+import { simulateMatch } from './core/simulation.js'
 import { makeScene } from './scene.js'
 import { graphicsModes, graphicsPolicy } from './graphics.js'
 import { unlock, toggle, muted, ambience, fx, setCrowdBed, setSoundscape, contactMix } from './audio.js'
@@ -3758,3 +3758,7 @@ function frame(now) {
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
+
+// Diagnostics hook for tools/baseline.cjs and the verification harness (read-only).
+window.__ppStats = () => (scene && scene.stats ? scene.stats() : null)
+window.__ppGraphics = () => activeGraphics

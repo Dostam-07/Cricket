@@ -239,5 +239,4 @@ node verify.cjs # One-over match in installed Chrome, including graphics and rep
 │   └── template.html / *.css    # Layout shell and broadcast styling
 └── test*.mjs                    # Node unit tests (55 passing checks)
 ```
-#   C r i c k e t  
- 
+#
